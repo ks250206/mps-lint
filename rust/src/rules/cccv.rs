@@ -1,4 +1,4 @@
-//! Port of `MpsLint/Rules/Cccv.lean`.
+//! Counterpart of `MpsLint/Rules/Cccv.lean`.
 
 use super::fields::{Checks, flag, line_of, natural, number_cell, report, required_cell};
 use super::sequences::sequence_target;

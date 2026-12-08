@@ -1,4 +1,4 @@
-//! Port of `MpsLint/Rules/Device.lean`.
+//! Counterpart of `MpsLint/Rules/Device.lean`.
 
 use super::fields::{Checks, line_of, warn};
 use crate::model::{Technique, release_in};

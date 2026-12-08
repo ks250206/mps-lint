@@ -1,4 +1,4 @@
-//! Port of `MpsLintTests/Parser.lean`.
+//! Counterpart of `MpsLintTests/Parser.lean`.
 
 mod support;
 

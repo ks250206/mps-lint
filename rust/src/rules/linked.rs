@@ -1,4 +1,4 @@
-//! Port of `MpsLint/Rules/Linked.lean`.
+//! Counterpart of `MpsLint/Rules/Linked.lean`.
 
 use super::fields::{Checks, duration, flag, line_of, natural, natural_plus, report};
 use crate::model::Technique;

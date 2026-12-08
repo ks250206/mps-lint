@@ -22,7 +22,7 @@ Use the bundled writer relative to the installed skill directory. It pads table 
 python3 "$skill_dir/scripts/write_mps.py" protocol.json experiment.mps --linter "$lint_bin"
 ```
 
-Set `skill_dir` to the folder containing this SKILL.md. Use an installed `mps-lint` or build the CLI with `lake build` in the [linter checkout](https://github.com/ks250206/mps-lint) and set `lint_bin` to the absolute path of `.lake/build/bin/mps-lint`. The skills installer distributes the writer and instructions. Building the CLI requires Lean/Lake with the checkout's pinned toolchain.
+Set `skill_dir` to the folder containing this SKILL.md. Get `mps-lint` from the prebuilt [release binaries](https://github.com/ks250206/mps-lint/releases) (macOS Apple Silicon, Windows x64, Linux x64) and set `lint_bin` to the absolute path of the extracted `mps-lint`. To build it from source instead, run `cargo build --release --manifest-path rust/Cargo.toml` (binary `rust/target/release/mps-lint`) or `lake build` with the pinned Lean toolchain (binary `.lake/build/bin/mps-lint`) in the [linter checkout](https://github.com/ks250206/mps-lint); both builds give identical results. The skills installer distributes the writer and instructions.
 
 The linked example targets VMP3 with EC-Lab 11.50. To generate its VMP-300 / EC-Lab 11.62 variant (including 11.62.9), apply the bundled jq filter to that example before invoking the writer.
 

@@ -1,4 +1,4 @@
-//! Port of `MpsLintTests/Native1162.lean`.
+//! Counterpart of `MpsLintTests/Native1162.lean`.
 
 mod support;
 

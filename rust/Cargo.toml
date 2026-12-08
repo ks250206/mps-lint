@@ -3,7 +3,7 @@ name = "mps-lint"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "Linter for BioLogic EC-Lab and BT-Lab .mps settings files (Rust port of the Lean reference)"
+description = "Linter for BioLogic EC-Lab and BT-Lab .mps settings files (Rust implementation, kept identical to the Lean 4 one)"
 publish = false
 
 [lib]

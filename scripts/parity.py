@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Compare the Lean reference build of mps-lint with the Rust port, byte for byte.
+"""Compare the Lean 4 and Rust builds of mps-lint, byte for byte.
+
+The two implementations are kept identical; neither one is the reference.
 
 Both binaries are run with the same arguments and working directory, and their stdout,
 stderr and exit code must be identical. The inputs are:
@@ -526,8 +528,8 @@ def main():
     parser.add_argument("--seed", type=int, default=20261208, help="random seed for the fuzz files")
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
     parser.add_argument("--keep", type=Path, help="write the inputs to this new folder and keep them")
-    parser.add_argument("--lean", type=Path, default=LEAN, help=f"reference binary (default {LEAN.relative_to(ROOT)})")
-    parser.add_argument("--rust", type=Path, default=RUST, help=f"binary under test (default {RUST.relative_to(ROOT)})")
+    parser.add_argument("--lean", type=Path, default=LEAN, help=f"Lean binary (default {LEAN.relative_to(ROOT)})")
+    parser.add_argument("--rust", type=Path, default=RUST, help=f"Rust binary (default {RUST.relative_to(ROOT)})")
     parser.add_argument("--extra", nargs="+", default=[], metavar="GLOB",
                         help="also compare these .mps files or glob patterns, read where they are")
     args = parser.parse_args()
@@ -572,8 +574,8 @@ def main():
     print()
     for group, n in counts.items():
         print(f"{group:8} {n:6} cases, {by_group.get(group, 0)} mismatches")
-    print("reference exit codes: " + ", ".join(f"{code}: {n}" for code, n in sorted(exits.items())))
-    print(f"diagnostic codes in reference output: {len(codes)} distinct, {sum(codes.values())} lines")
+    print("exit codes (Lean run): " + ", ".join(f"{code}: {n}" for code, n in sorted(exits.items())))
+    print(f"diagnostic codes in the Lean output: {len(codes)} distinct, {sum(codes.values())} lines")
     unseen = sorted(lean_codes() - {c.decode() for c in codes})
     if unseen:
         print("codes in MpsLint/ that no input produced: " + ", ".join(unseen))

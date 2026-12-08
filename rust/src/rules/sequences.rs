@@ -1,4 +1,4 @@
-//! Port of `MpsLint/Rules/Sequences.lean`.
+//! Counterpart of `MpsLint/Rules/Sequences.lean`.
 
 use super::fields::{Checks, line_of, natural, report};
 use crate::model::Technique;

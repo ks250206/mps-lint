@@ -1,4 +1,4 @@
-//! Port of `MpsLintTests/ModuloBat.lean`.
+//! Counterpart of `MpsLintTests/ModuloBat.lean`.
 
 mod support;
 

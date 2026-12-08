@@ -1,4 +1,4 @@
-//! Port of `MpsLint/Rules/ModularControl.lean`.
+//! Counterpart of `MpsLint/Rules/ModularControl.lean`.
 
 use super::fields::{
     Checks, duration, is_current_unit, line_of, natural, number_cell, report, required_cell, required_unit,

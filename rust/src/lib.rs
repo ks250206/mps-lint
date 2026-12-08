@@ -1,7 +1,8 @@
-//! Rust port of `mps-lint`, a linter for BioLogic EC-Lab and BT-Lab `.mps` settings files.
+//! The Rust implementation of `mps-lint`, a linter for BioLogic EC-Lab and BT-Lab `.mps` settings files.
 //!
-//! The Lean 4 implementation in the repository root is the reference: every module here mirrors
-//! one Lean file, and `scripts/parity.py` checks that both binaries print byte-identical output.
+//! The same checks are implemented in Lean 4 in the repository root, and the two are kept identical:
+//! every module here matches one Lean file, and `scripts/parity.py` checks that both binaries print
+//! byte-identical output. When a rule changes, change both.
 
 pub mod lint;
 pub mod model;

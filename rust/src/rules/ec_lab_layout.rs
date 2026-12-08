@@ -1,4 +1,4 @@
-//! Port of `MpsLint/Rules/EcLabLayout.lean`.
+//! Counterpart of `MpsLint/Rules/EcLabLayout.lean`.
 
 use super::fields::{Checks, report, uncovered};
 use crate::model::{Software, Technique, release_in};

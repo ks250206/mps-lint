@@ -1,5 +1,5 @@
-//! The Lean standard-library string and number primitives the reference implementation uses,
-//! reproduced with their exact semantics (ASCII-only case folding, `_` digit separators, …).
+//! String and number primitives with the exact semantics of the Lean standard library (ASCII-only
+//! case folding, `_` digit separators, …), so that both implementations read every file the same way.
 
 use std::cmp::Ordering;
 use std::fmt;

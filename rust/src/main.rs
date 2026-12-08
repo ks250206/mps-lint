@@ -1,4 +1,4 @@
-//! Port of `Main.lean`: the `mps-lint` command line.
+//! Counterpart of `Main.lean`: the `mps-lint` command line.
 
 use std::fs::{self, File};
 use std::io::{self, BufWriter, IsTerminal, Read, Write};

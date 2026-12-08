@@ -1,4 +1,4 @@
-//! Port of `MpsLint/Parser.lean`.
+//! Counterpart of `MpsLint/Parser.lean`.
 
 use crate::model::{Diagnostic, Document, Row, Severity, Software, Technique, has_fixed_width_sequences};
 use crate::text::{Nat, decode, to_nat, trim};

@@ -1,4 +1,4 @@
-//! Port of `MpsLintTests/Coverage.lean`.
+//! Counterpart of `MpsLintTests/Coverage.lean`.
 
 mod support;
 

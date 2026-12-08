@@ -1,4 +1,4 @@
-//! Port of `MpsLint/Lint.lean`.
+//! Counterpart of `MpsLint/Lint.lean`.
 
 use crate::model::{Diagnostic, Document, Technique, is_modular_control};
 use crate::rules::cccv::check_cccv;

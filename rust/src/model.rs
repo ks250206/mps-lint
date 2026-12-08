@@ -1,4 +1,4 @@
-//! Port of `MpsLint/Model.lean`.
+//! Counterpart of `MpsLint/Model.lean`.
 
 use crate::text::Nat;
 

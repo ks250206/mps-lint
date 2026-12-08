@@ -1,4 +1,4 @@
-//! Port of `MpsLint/Rules/Standard.lean`.
+//! Counterpart of `MpsLint/Rules/Standard.lean`.
 
 use super::device::{DeviceProfile, check_eis_ceiling};
 use super::fields::{

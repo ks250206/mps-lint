@@ -1,4 +1,4 @@
-//! Port of `MpsLint/Rules/ModuloBat.lean`.
+//! Counterpart of `MpsLint/Rules/ModuloBat.lean`.
 
 use std::collections::HashSet;
 

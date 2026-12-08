@@ -1,4 +1,4 @@
-//! Port of `MpsLintTests/Support.lean`. All examples are constructed here from invented settings.
+//! Counterpart of `MpsLintTests/Support.lean`. All examples are constructed here from invented settings.
 #![allow(dead_code)]
 
 use std::path::PathBuf;

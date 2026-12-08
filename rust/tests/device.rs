@@ -1,4 +1,4 @@
-//! Port of `MpsLintTests/Device.lean`: device limits as EC-Lab 11.50, 11.62.9 and 11.72.4 applied
+//! Counterpart of `MpsLintTests/Device.lean`: device limits as EC-Lab 11.50, 11.62.9 and 11.72.4 applied
 //! them to virtual instruments. A VMP3 lowered EIS frequencies given above 1 MHz to 1 MHz in all
 //! three; a VMP-300 lowered those above 7 MHz to 7 MHz in 11.50 and 11.62.9 and kept them in 11.72.4.
 

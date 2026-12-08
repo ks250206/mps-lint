@@ -1,4 +1,4 @@
-//! Port of `MpsLint/Rules/Fields.lean`.
+//! Counterpart of `MpsLint/Rules/Fields.lean`.
 
 use crate::model::{Diagnostic, Severity, Technique};
 use crate::text::{Nat, decimal_sign, to_nat, valid_duration};

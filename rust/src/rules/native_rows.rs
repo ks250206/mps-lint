@@ -1,4 +1,4 @@
-//! Port of `MpsLint/Rules/NativeRows.lean`.
+//! Counterpart of `MpsLint/Rules/NativeRows.lean`.
 
 use super::fields::{CURRENT_REFERENCES, Checks, POTENTIAL_REFERENCES, check_reference, warn};
 use crate::model::Technique;

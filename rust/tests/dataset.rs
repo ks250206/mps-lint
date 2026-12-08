@@ -1,4 +1,4 @@
-//! Port of `MpsLintTests/Dataset.lean`.
+//! Counterpart of `MpsLintTests/Dataset.lean`.
 
 mod support;
 
