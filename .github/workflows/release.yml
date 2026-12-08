@@ -1,9 +1,10 @@
 name: Release
 
-# Pushing a tag such as v0.1.0 builds the Rust binary for three targets and publishes a GitHub release.
+# Pushing a Semantic Versioning tag such as v0.1.0 builds the Rust binary for three targets and publishes a
+# GitHub release. A tag with a pre-release part, such as v0.2.0-rc.1, publishes a pre-release.
 on:
   push:
-    tags: ['v*']
+    tags: ['v*.*.*']
 
 permissions:
   contents: read
@@ -12,26 +13,46 @@ jobs:
   version:
     name: Check the tag
     runs-on: ubuntu-latest
+    outputs:
+      prerelease: ${{ steps.check.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Compare the tag with rust/Cargo.toml
+      - name: Check the tag against SemVer and rust/Cargo.toml
+        id: check
         shell: python
         env:
           TAG: ${{ github.ref_name }}
         run: |
           import os
+          import re
           import sys
           import tomllib
 
+          # The regular expression suggested by https://semver.org (Semantic Versioning 2.0.0).
+          SEMVER = re.compile(
+              r"^(?P<major>0|[1-9]\d*)\.(?P<minor>0|[1-9]\d*)\.(?P<patch>0|[1-9]\d*)"
+              r"(?:-(?P<prerelease>(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)"
+              r"(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?"
+              r"(?:\+(?P<buildmetadata>[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$"
+          )
+
           tag = os.environ["TAG"]
-          with open("rust/Cargo.toml", "rb") as f:
-              version = tomllib.load(f)["package"]["version"]
-          if tag.removeprefix("v") != version:
-              print(f"::error::tag {tag} does not match version {version} in rust/Cargo.toml")
+          version = tag.removeprefix("v")
+          match = SEMVER.fullmatch(version) if tag.startswith("v") else None
+          if match is None:
+              print(f"::error::tag {tag} is not v followed by a Semantic Versioning 2.0.0 version")
               sys.exit(1)
-          print(f"tag {tag} matches rust/Cargo.toml version {version}")
+          with open("rust/Cargo.toml", "rb") as f:
+              crate = tomllib.load(f)["package"]["version"]
+          if version != crate:
+              print(f"::error::tag {tag} does not match version {crate} in rust/Cargo.toml")
+              sys.exit(1)
+          prerelease = match["prerelease"] is not None
+          print(f"tag {tag} matches rust/Cargo.toml; pre-release: {prerelease}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"prerelease={str(prerelease).lower()}\n")
 
   build:
     name: Build ${{ matrix.target }}
@@ -88,7 +109,7 @@ jobs:
           exe=mps-lint
           if [ "$RUNNER_OS" = Windows ]; then exe=mps-lint.exe; fi
           mkdir -p "../dist/$name"
-          cp "target/$TARGET/release/$exe" ../README.md "../dist/$name/"
+          cp "target/$TARGET/release/$exe" ../README.md ../LICENSE "../dist/$name/"
           cd ../dist
           if [ "$RUNNER_OS" = Windows ]; then
             archive="$name.zip"
@@ -110,7 +131,7 @@ jobs:
 
   release:
     name: Publish the release
-    needs: build
+    needs: [version, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -132,3 +153,4 @@ jobs:
             dist/SHA256SUMS.txt
           fail_on_unmatched_files: true
           generate_release_notes: true
+          prerelease: ${{ needs.version.outputs.prerelease == 'true' }}

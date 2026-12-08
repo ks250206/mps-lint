@@ -162,3 +162,11 @@ EC-Lab の保存バージョンはヘッダーの `EC-LAB for windows v… (soft
 | `rust/tests/`・`scripts/parity.py` | 移植した回帰テストと CLI のテスト、Lean 版との出力一致の確認 |
 
 `MpsLintTests/` に構文・手法別の回帰テストと、架空の入力を作る共通関数があります。
+
+## Versioning
+
+リリースは [Semantic Versioning 2.0.0](https://semver.org/lang/ja/) に従います。タグは `vX.Y.Z` の形（例: `v0.1.0`。プレリリースは `v0.2.0-rc.1` のように `-` 以降を付けます）で、`v` を除いた部分を `rust/Cargo.toml` の `version` と一致させます。タグを push すると [リリース用ワークフロー](.github/workflows/release.yml) が実行され、macOS（arm64）・Windows（x64）・Linux（x64、musl）向けの Rust 版バイナリと `SHA256SUMS.txt` が GitHub のリリースとして公開されます。タグが SemVer の形でない場合や `rust/Cargo.toml` と一致しない場合は公開しません。
+
+## License
+
+MIT License です。全文は [LICENSE](LICENSE) を参照してください。
