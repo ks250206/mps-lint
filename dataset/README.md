@@ -63,3 +63,59 @@ EC-Lab を起動せずに今回の観測結果と現在の linter を再比較�
 python3 dataset/mutation_pilot.py score .lake/build/bin/mps-lint --criterion accept
 python3 dataset/mutation_pilot.py score .lake/build/bin/mps-lint --criterion preserve
 ```
+
+## 変異の目録・ラベル・採点
+
+上の9例は人が選び、規則の修正にも使ったため、その一致率は未知の設定に対する性能を表しません。[mutants.py](mutants.py) は、連結ファイルの全セルに対する1セル変異を目録にします。その中から層別に抽出した変異に EC-Lab の結果をラベルとして付け、偽陽性・偽陰性を推定します。
+
+| ファイル | 内容 |
+| --- | --- |
+| [catalog/vmp300-linked.jsonl](catalog/vmp300-linked.jsonl) | 568セルに対する2660変異。各変異に、作成時の linter の判定（エラー・警告・通過）を保存する。この判定は抽出の層の定義なので、ラベルを付け始めた後は作り直さない |
+| [labels/ec-lab-11.62.9-vmp300.jsonl](labels/ec-lab-11.62.9-vmp300.jsonl) | EC-Lab の観測結果。上の9例を `split: dev` として収録 |
+
+どのセルにも空欄と `abc` を入れます。それ以外の変異は元の値の種類で決まります。数値なら `0`、符号反転、`99999`、`+` 付き、小数点のコンマ化です。時間なら `0:00:00.000`、`0:60:00.000`、`999:00:00.000`、単位なら同じ次元の別単位と別次元の単位を使います。その他の値は、同じ行名で使われている別の値と入れ替えます。変異の ID は、元ファイル、手法番号、行番号、列、新しい値から決まります。ID のハッシュで約30%を保留用（holdout）に割り当て、残りを開発用（dev）とします。
+
+ラベルは EC-Lab の結果を4値で記録します。
+
+| 値 | 意味 |
+| --- | --- |
+| `rejected` | Accept で確定できない |
+| `corrected` | 確定はできるが、再保存した値が入力と違う（数値・時間の同値な表記は同じとみなす） |
+| `preserved` | 確定でき、値も変わらない |
+| `inactive` | 値は変わるが、有効な設定では使われない欄（判定は記録者が `--inactive` で指定） |
+
+linter の判定はエラー・警告・通過の3値です。`COVERAGE-*` の警告は「未検査」の通知なので通過として扱います。2つの基準で陽性を定義します。
+
+| 基準 | EC-Lab 側の陽性 | linter 側の陽性 |
+| --- | --- | --- |
+| `accept` | `rejected` | エラー |
+| `preserve` | `rejected`・`corrected` | エラー・警告 |
+
+### 手順
+
+```sh
+lake build
+# 未ラベルの変異を層別に抽出する（層は凍結した判定 × 手法番号）
+python3 dataset/mutants.py sample dataset/catalog/vmp300-linked.jsonl batch.jsonl -n 60 \
+  --labels dataset/labels/ec-lab-11.62.9-vmp300.jsonl
+python3 dataset/mutants.py materialize batch.jsonl mutants/
+```
+
+`mutants/` の各ファイルを EC-Lab で読み込み、Accept で確定し、Save Settings As で再保存します。OLE COM の `LoadSettings` は確定時に拒否される設定でも `1` を返しました。また、OLE COM には設定を保存する関数がありません。そのため、確定と再保存は画面で行います。`RunChannel` は測定を開始し、OLECOM モード中は確認画面に自動で YES と答えるので、検証では呼びません。結果は1件ずつ記録します。
+
+```sh
+python3 dataset/mutants.py record batch.jsonl <id> accepted --resaved resaved/<id>.mps \
+  --labels dataset/labels/ec-lab-11.62.9-vmp300.jsonl \
+  --software "EC-Lab 11.62.9" --device "VMP-300 (virtual)" --observed 2026-12-08
+python3 dataset/mutants.py record batch.jsonl <id> rejected --labels ... --software ... --device ... --observed ...
+```
+
+`record` は対象セルの保存値を読み、`preserved` と `corrected` を判定します。対象以外で変わったセルは `side_effects` に残します。
+
+```sh
+python3 dataset/mutants.py score dataset/labels/ec-lab-11.62.9-vmp300.jsonl \
+  --linter .lake/build/bin/mps-lint --catalog dataset/catalog/vmp300-linked.jsonl
+python3 -m unittest discover dataset
+```
+
+`score` は、ラベル付きの変異を現在の linter で検査し直します。holdout と dev それぞれについて、linter（3値）× EC-Lab（4値）の表と、基準ごとの TP・FP・FN・TN、適合率・再現率・特異度（Wilson 95% 区間）を表示します。holdout では、抽出した層の母数で重み付けした目録全体の推定値も、層内ブートストラップの 95% 区間付きで示します。ラベルのない層は推定の対象外となり、その割合も表示します。dev の不一致は一覧にして終了コード `1` を返します。holdout の個別事例は、規則づくりに使わないよう `--show-holdout` を付けたときだけ表示します。元ファイルが変わった場合は、ラベル時の SHA-256 と一致しないため採点を止めます。
