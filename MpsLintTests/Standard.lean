@@ -15,9 +15,20 @@ def checkNonMb : IO Unit := do
     checkCodes tech src []
     checkCodes tech (changed src "dE/dt" ["3.75"] ["0"]) ["MPS-QUANTITY"]
   let bcd := syntheticFile "Battery Capacity Determination"
-    [row "t1 (h:m:s)" ["02:00:00"], row "EM1 (V)" ["1.75"], row "EM2 (V)" ["-0.74"]]
+    [row "Set I/C" ["I"], row "Is1" ["+0.2"], row "unit Is1" ["mA"],
+     row "I1 sign" ["> 0"], row "t1 (h:m:s)" ["02:00:00"],
+     row "EM1 (V)" ["1.75"], row "EM2 (V)" ["-0.74"], row "Charge/Discharge" ["1"],
+     row "Set I/C" ["I"], row "Is2" ["-0.2"], row "unit Is2" ["mA"], row "I2 sign" ["< 0"]]
   checkCodes "BCD" bcd []
   checkCodes "BCD invalid potential" (changed bcd "EM2 (V)" ["-0.74"] ["-x"]) ["MPS-QUANTITY"]
+  checkCodes "BCD two charges even with same rate checked" (changed bcd "Is2" ["-0.2"] ["0.2"])
+    ["BCD-DIRECTION"]
+  checkCodes "BCD two discharges" (changed bcd "Is1" ["+0.2"] ["-0.3"]) ["BCD-DIRECTION"]
+  let mixed := bcd.replace (row "Set I/C" ["I"] ++ "\r\n" ++ row "Is2" ["-0.2"])
+    (row "Set I/C" ["C / N"] ++ "\r\n" ++ row "N2" ["4"] ++ "\r\n" ++ row "Is2" ["+0.2"])
+  checkCodes "BCD mixed bases ignore inactive stored current" mixed []
+  checkCodes "BCD mixed bases with same direction"
+    (changed mixed "I2 sign" ["< 0"] ["> 0"]) ["BCD-DIRECTION"]
   let wait := (syntheticFile "Open Circuit Voltage" [row "tR (h:m:s)" ["01:03:00"]]).replace
     "techniques : 1" "techniques : 2" ++ "\nTechnique : 2\nWait\n" ++
     String.intercalate "\n" [row "select" ["1"], row "td (h:m:s)" ["0:01:43,25"],
@@ -48,8 +59,18 @@ def checkNonMb : IO Unit := do
     ["MPS-REQUIRED"]
   let gcpl := syntheticFile "Galvanostatic Cycling with Potential Limitation"
     [row "Ns" ["0","1"], row "goto Ns'" ["83","9999"], row "nc cycles" ["0","4"],
-      row "t1 (h:m:s)" ["2:05:25", "0:00:29"]]
+      row "t1 (h:m:s)" ["2:05:25", "0:00:29"], row "EM (V)" ["0","3.55"],
+      row "EL (V)" ["pass","3.4"], row "dxM" ["0","0"], row "delta SoC (%)" ["pass","pass"],
+      row "tR (h:m:s)" ["0:01:00","0:00:00"]]
   checkCodes "disabled target and GCPL stop sentinel" gcpl []
+  checkCodes "GCPL cannot serialize pass as EM at Ns 0"
+    (changed gcpl "EM (V)" ["0","3.55"] ["pass","3.55"]) ["MPS-QUANTITY"]
+  checkCodes "GCPL invalid EL" (changed gcpl "EL (V)" ["pass","3.4"] ["pass","typo"]) ["MPS-QUANTITY"]
+  let missingSoc := gcpl.replace (row "delta SoC (%)" ["pass","pass"] ++ "\r\n") ""
+  checkCodes "unversioned historical GCPL layout" missingSoc []
+  for version in ["11.50", "11.62.9"] do
+    checkCodes "GCPL missing versioned SoC row" (ecLabVersion version missingSoc) ["GCPL-LAYOUT"]
+    checkCodes "GCPL versioned SoC row" (ecLabVersion version gcpl) []
   checkCodes "active GCPL target" (changed gcpl "goto Ns'" ["83","9999"] ["83","2"]) ["MPS-SEQ-TARGET"]
   let peis := syntheticFile "Potentio Electrochemical Impedance Spectroscopy"
     [row "fi" ["4e-12"], row "unit fi" ["Hz"], row "ff" ["20"], row "unit ff" ["kHz"]]

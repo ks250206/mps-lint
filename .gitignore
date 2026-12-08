@@ -1,6 +1,8 @@
 refs/
 *.[mM][pP][sS]
 !/output/CCD_MB_0p1-2p0mA_1h.mps
+!/output/OCV_PEIS_BCD_GCPL_MB_LOOP_VMP3_11p50.mps
+!/output/OCV_PEIS_BCD_GCPL_MB_LOOP_VMP300_11p62.mps
 mpslists*.txt
 .lake/
 .DS_Store

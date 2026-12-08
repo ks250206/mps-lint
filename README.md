@@ -19,6 +19,8 @@ npx skills add ks250206/mps-lint --skill biologic-mps
 
 [biologic-mps](skills/biologic-mps/SKILL.md) には、順序付きの設定から MPS を生成して本 CLI で検査する Python スクリプトと、[6手法を連結する設定例](skills/biologic-mps/examples/linked-cccv-peis.json)があります。CLI は別途 `lake build` でビルドします。
 
+生成済みの連結例は [VMP3・EC-Lab 11.50 用](output/OCV_PEIS_BCD_GCPL_MB_LOOP_VMP3_11p50.mps) と [VMP-300・EC-Lab 11.62 系用](output/OCV_PEIS_BCD_GCPL_MB_LOOP_VMP300_11p62.mps) です。両方とも OCV → PEIS → BCD → GCPL → MB → Loop の順で、MB 内は CC-CV → PEIS、Loop は手法5の MB に1回戻ります。
+
 ## 検査内容
 
 | 対象 | 検査 |
@@ -27,13 +29,14 @@ npx skills add ks250206/mps-lint --skill biologic-mps
 | 連結手法の Loop | `goto Ne` が先行する手法に対応するか、`nt times` が非負整数か |
 | Modulo Bat | 各列の制御モード、行ラベルの重複、`lim_nb` と `rec_nb` がそれぞれ0〜3か。有効な制限の種類・アクションと記録条件の種類を検査。Time、Ewe、I では数値と単位欄も検査 |
 | MB 内部の分岐 | Loop の `ctrl_seq` が同じ MB 内の先行シーケンスを指すか、繰り返し回数が非負整数か。有効な `Goto sequence` は同じ MB 内の参照先の存在を検査 |
+| MB の時間と保存書式 | 有効な Time 制限は正の時間が必要。EC-Lab 11.50・11.62 系は、保存された制限・記録スロットの行順も検査。11.62 系の制限スロットには `lim1_Qprev_pct` 等の行が加わる |
 | MB の制御値 | CC の直接電流指定と CV の設定値、PEIS の設定値と正の開始・終了周波数を検査。CC-CV は CC の電流と単位（容量基準なら正の係数 N）、CV への切替電圧と単位、非負の終了電流と単位を検査 |
 | Modular Galvano（MG）・Modular Potentio（MP） | 各列の `Mode` が0〜2か、モードに応じた時間・設定値・掃引の両端と速度・単位を検査。有効な繰り返しは先行する列への参照が必要。保存された I Range と Bandwidth は各列で照合 |
-| GCPL・CA・CP | ステップ時間の時・分・秒と、有効な繰り返しの参照先を検査。GCPL の終了指示 `9999` を許容 |
+| GCPL・CA・CP | ステップ時間と有効な繰り返しの参照先を検査。通常の GCPL は `EM (V)` に数値、`EL (V)` に数値または `pass` が必要。EC-Lab 11.50・11.62 系では `delta SoC (%)` 行の位置も検査。終了指示 `9999` を許容 |
 | PEIS・GEIS | 開始・終了周波数が正か、単位が Hz 系か、有効な繰り返しの参照先が存在するかを検査 |
 | Wait | 時間指定形式（`select = 1`）の待機時間と、起点の手法を指定した場合の参照先を検査 |
 | CCCV cycling | 各列で有効な Apply・Hold・Rest とグローバル制限について、条件数（最大4）、条件の種類・数値、制限の比較欄を検査。指定した戻り先が現在または過去のシーケンスかを検査 |
-| Battery Capacity Determination（BCD）・Open Circuit Voltage（OCV） | BCD はステップ時間 `t1` と電位 `EM1`・`EM2`、OCV は休止時間 `tR` の書式を検査 |
+| Battery Capacity Determination（BCD）・Open Circuit Voltage（OCV） | BCD は `t1`、`EM1`・`EM2` と両段の電流方向を検査。各段の `Set I/C` に従い、直接指定なら符号付き電流、容量基準なら正の係数と方向欄を読む。OCV は休止時間 `tR` を検査 |
 | Tafel Plot・CV・LSV | 掃引速度が正の数値か、単位欄に入力があるかを検査 |
 | External Application | アプリケーション名の入力を確認 |
 
@@ -49,6 +52,8 @@ MB・MG・MP の `Ns` 行が省略され、全パラメーターが1列の場合
 
 `MpsLint.parse` はバイト列から行番号付きの手法・パラメーター行・セルを取り出し、`MpsLint.lint` は診断配列を返します。回帰テストはコード内で組み立てた架空の設定だけで実行できます。
 
+EC-Lab の保存バージョンはヘッダーの `EC-LAB for windows v… (software)` から読みます。ヘッダーにバージョンがないファイルは、例えば `mps-lint --assume-ec-lab=11.50 file.mps` で対象の行順を検査できます。`11.50` と `11.62` が指定できます。ファイル内にバージョンがあればそちらを使います。
+
 ## ソース構成
 
 | モジュール | 担当 |
@@ -56,6 +61,7 @@ MB・MG・MP の `Ns` 行が省略され、全パラメーターが1列の場合
 | `MpsLint/Model.lean`・`Parser.lean` | 行・セル・手法・診断の型と、設定ファイルからそれらを読み取る処理 |
 | `MpsLint/Rules/Fields.lean`・`Sequences.lean` | 必須値・数値・時間の検査と、シーケンス表の形・列番号・参照先の検査 |
 | `MpsLint/Rules/Linked.lean` | 複数の手法にまたがる Loop と Wait の参照 |
+| `MpsLint/Rules/EcLabLayout.lean` | EC-Lab 11.50・11.62 系の MB と GCPL の行順 |
 | `MpsLint/Rules/ModularControl.lean`・`ModuloBat.lean`・`Cccv.lean` | MG・MP のモード別制御、MB の制御と条件、CCCV の段階ごとの条件 |
 | `MpsLint/Rules/Standard.lean` | OCV、CV、EIS などの手法別パラメーターと繰り返し |
 | `MpsLint/Lint.lean`・`Main.lean` | 手法に対応する規則の適用と診断の集約、CLI の入出力 |

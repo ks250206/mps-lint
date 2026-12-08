@@ -5,15 +5,55 @@ namespace MpsLint.Rules
 private def peis := "Potentio Electrochemical Impedance Spectroscopy"
 private def geis := "Galvano Electrochemical Impedance Spectroscopy"
 
+/-- In absolute-current mode the sign is stored in Is itself. Each BCD leg has
+    its own Set I/C row; the separate sign selector applies to capacity rates. -/
+private def bcdDirection (t : Technique) (basis : Row) (leg col : Nat) :
+    Checks (Option (Int × Nat)) := do
+  match basis.cells[col]? with
+  | some "I" =>
+    let key := s!"Is{leg}"
+    let value ← requiredCell t key col
+    requiredUnit t ("unit " ++ key) col "BCD-UNIT" isCurrentUnit
+    let some value := value | return none
+    let line := (t.row? key).get!.line
+    if let some sign := decimalSign? value then
+      if sign != 0 then return some (sign, line)
+    report line "BCD-CURRENT" s!"{key} needs a nonzero signed current (column {col+1})"
+  | some "C x N" | some "C / N" =>
+    numberCell t s!"N{leg}" col (positive := true)
+    let key := s!"I{leg} sign"
+    let some sign ← requiredCell t key col | return none
+    let line := (t.row? key).get!.line
+    if sign == "> 0" then return some (1, line)
+    if sign == "< 0" then return some (-1, line)
+    report line "BCD-DIRECTION" s!"{key} needs > 0 or < 0 (column {col+1})"
+  | _ => report basis.line "BCD-BASIS" s!"invalid Set I/C for leg {leg} (column {col+1})"
+  return none
+
+private def checkBcdDirections (t : Technique) (col : Nat) : Checks Unit := do
+  let #[first, second] := t.rows.filter (·.key == "Set I/C") |
+    report t.line "BCD-BASIS" "expected a Set I/C row for each of the two BCD legs"
+  let a ← bcdDirection t first 1 col
+  let b ← bcdDirection t second 2 col
+  if let some (firstSign, _) := a then
+    if let some (secondSign, line) := b then
+      if firstSign == secondSign then
+        report line "BCD-DIRECTION" s!"the two BCD currents must have opposite directions (column {col+1})"
+
 private def checkColumn (t : Technique) (col : Nat) : Checks Unit := do
   match t.name with
   | "Open Circuit Voltage" => duration t "tR (h:m:s)" col
   | "Battery Capacity Determination" =>
     duration t "t1 (h:m:s)" col
     for key in ["EM1 (V)", "EM2 (V)"] do numberCell t key col
+    checkBcdDirections t col
   | "Tafel Plot" | "Cyclic Voltammetry" | "Linear Sweep Voltammetry" =>
     quantity t "dE/dt" "dE/dt unit" col (positive := true)
-  | "Galvanostatic Cycling with Potential Limitation" => duration t "t1 (h:m:s)" col
+  | "Galvanostatic Cycling with Potential Limitation" =>
+    duration t "t1 (h:m:s)" col
+    numberCell t "EM (V)" col
+    if let some value ← requiredCell t "EL (V)" col then
+      if value != "pass" then numberCell t "EL (V)" col
   | "Chronopotentiometry" => duration t "ts (h:m:s)" col
   | "Chronoamperometry / Chronocoulometry" => duration t "ti (h:m:s)" col
   | "External Application" =>

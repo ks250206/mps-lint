@@ -15,6 +15,9 @@ def syntheticFile (name : String) (rows : List String) : String :=
   String.intercalate "\r\n" (["EC-LAB SETTING FILE", "", "Number of linked techniques : 1",
     "", "Technique : 1", name] ++ rows)
 
+def ecLabVersion (version src : String) : String :=
+  src.replace "Technique : 1" s!"EC-LAB for windows v{version} (software)\r\n\r\nTechnique : 1"
+
 def check (ok : Bool) (msg : String) : IO Unit :=
   unless ok do throw (IO.userError msg)
 

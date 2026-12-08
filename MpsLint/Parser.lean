@@ -32,6 +32,13 @@ private structure Block where
 
 private def fieldWidth := 20
 
+private def softwareRelease? (s : String) : Option (Nat × Nat) := do
+  let suffix ← s.dropPrefix? "EC-LAB for windows v"
+  let version ← suffix.dropSuffix? " (software)"
+  let major :: minor :: patch := version.toString.splitOn "." | none
+  guard (patch.all (fun part => part.toNat?.isSome))
+  return (← major.toNat?, ← minor.toNat?)
+
 private def rowKey (raw : ByteArray) := trim (decode (raw.extract 0 fieldWidth))
 
 private def finishBlock (doc : Document) (b : Block) : Document := Id.run do
@@ -53,12 +60,13 @@ private def finishBlock (doc : Document) (b : Block) : Document := Id.run do
       -- A scalar text field (e.g. External Application) may exceed 20 bytes.
       cells := #[trim (decode (raw.extract fieldWidth raw.size))]
     rows := rows.push ⟨line, key, cells⟩
-  return { techniques := doc.techniques.push ⟨b.line, b.number, b.name, rows⟩, diagnostics := ds }
+  return { doc with techniques := doc.techniques.push ⟨b.line, b.number, b.name, rows⟩, diagnostics := ds }
 
-def parse (bytes : ByteArray) : Document := Id.run do
+def parse (bytes : ByteArray) (assumeEcLabRelease : Option (Nat × Nat) := none) : Document := Id.run do
   let lines := linesOf bytes
-  let mut doc : Document := {}
   let header := lines[0]?.map decode
+  let isEcLab := header == some "EC-LAB SETTING FILE"
+  let mut doc : Document := { ecLabRelease := if isEcLab then assumeEcLabRelease else none }
   if header != some "EC-LAB SETTING FILE" && header != some "BT-LAB SETTING FILE" then
     doc := { doc with diagnostics := #[⟨1, "MPS-HEADER", "expected EC-LAB SETTING FILE or BT-LAB SETTING FILE"⟩] }
   let mut decl : Option (Nat × Option Nat) := none
@@ -86,6 +94,9 @@ def parse (bytes : ByteArray) : Document := Id.run do
       if decl.isSome then
         doc := { doc with diagnostics := doc.diagnostics.push ⟨line, "MPS-COUNT", "duplicate technique count"⟩ }
       else decl := some (line, arg.toNat?)
+    else if isEcLab then
+      if let some version := softwareRelease? s then
+        doc := { doc with ecLabRelease := some version }
   if let some last := block then doc := finishBlock doc last
   if doc.techniques.isEmpty then
     doc := { doc with diagnostics := doc.diagnostics.push ⟨1, "MPS-NONE", "no technique blocks found"⟩ }

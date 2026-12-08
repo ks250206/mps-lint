@@ -15,6 +15,7 @@ private def checkSlots (t : Technique) (col size : Nat) (kind : String) : Checks
     if let some ty := slotType then
       if ["Time", "Ewe", "I"].contains ty then
         quantity t (stem ++ "_value") (stem ++ "_value_unit") col
+          (positive := kind == "lim" && ty == "Time")
     if kind == "lim" then
       let action ← requiredCell t (stem ++ "_action") col
       if action.map (·.toLower) == some "goto sequence" then

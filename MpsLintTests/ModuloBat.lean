@@ -62,6 +62,29 @@ def checkModuloBat : IO Unit := do
   checkCcCv
   checkImplicitMb
   checkCodes "MB table including inactive target" mb []
+  for invalid in ["-1", "0.000"] do
+    checkCodes "active MB Time limit must be positive"
+      (changed mb "lim1_value" ["+2.5e1","",""] [invalid,"",""]) ["MPS-QUANTITY"]
+  checkCodes "inactive time limit can retain zero"
+    (changed mb "lim1_value" ["+2.5e1","",""] ["+2.5e1","0",""]) []
+  let native := syntheticFile "Modulo Bat" [row "ctrl_type" ["Rest"], row "lim_nb" ["1"],
+    row "lim1_type" ["Time"], row "lim1_comp" [">"], row "lim1_Q" ["Q limit"],
+    row "lim1_value" ["1"], row "lim1_value_unit" ["h"], row "lim1_action" ["Next sequence"],
+    row "lim1_seq" ["0"], row "rec_nb" ["1"], row "rec1_type" ["Time"],
+    row "rec1_value" ["1"], row "rec1_value_unit" ["s"]]
+  let modern := native.replace (row "lim1_Q" ["Q limit"])
+    (row "lim1_Qprev_pct" ["100"] ++ "\r\n" ++ row "lim1_Q" ["Q limit"])
+  checkCodes "11.50 native MB limit order" (ecLabVersion "11.50" native) []
+  checkCodes "11.50 reads a shifted limit" (ecLabVersion "11.50" modern) ["MB-LAYOUT"]
+  checkCodes "11.62 needs the Qprev row" (ecLabVersion "11.62.9" native) ["MB-LAYOUT"]
+  checkCodes "11.62 native MB limit order" (ecLabVersion "11.62" modern) []
+  checkCodes "other releases keep general MB validation" (ecLabVersion "11.40" modern) []
+  let codesWithAssumption := fun (src : String) =>
+    (lint (parse src.toUTF8 (assumeEcLabRelease := some (11, 50)))).toList.map (·.code)
+  check (codesWithAssumption modern == ["MB-LAYOUT"]) "preflight unversioned EC-Lab MB as 11.50"
+  check ((codesWithAssumption (ecLabVersion "11.62" modern)).isEmpty) "explicit file release prevails"
+  check ((codesWithAssumption (modern.replace "EC-LAB SETTING FILE" "BT-LAB SETTING FILE")).isEmpty)
+    "assumed EC-Lab release applies only to EC-Lab"
   checkCodes "active limit target" (changed mb "lim2_seq" ["2","888",""] ["3","888",""]) ["MPS-SEQ-TARGET"]
   checkCodes "MB Loop cannot target itself" (changed mb "ctrl_seq" ["","","0"] ["","","2"]) ["MPS-SEQ-TARGET"]
   checkCodes "repeat must be an integer" (changed mb "ctrl_repeat" ["","","7"] ["","","-1"]) ["MPS-INTEGER"]

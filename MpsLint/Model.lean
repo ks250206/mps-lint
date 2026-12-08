@@ -39,5 +39,6 @@ def Technique.sequenceCount? (t : Technique) : Option Nat := do
 structure Document where
   techniques : Array Technique := #[]
   diagnostics : Array Diagnostic := #[]
+  ecLabRelease : Option (Nat × Nat) := none
 
 end MpsLint
