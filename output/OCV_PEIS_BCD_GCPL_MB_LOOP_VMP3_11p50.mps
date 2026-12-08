@@ -99,7 +99,7 @@ t1 (h:m:s)          0:00:00.000         0:10:00.000
 I Range             1 mA                1 mA                
 Bandwidth           5                   5                   
 dE1 (mV)            0.000               0.000               
-dt1 (s)             1.000               1.000               
+dt1 (s)             0.000               1.000               
 EM (V)              0.000               3.550               
 tM (h:m:s)          0:00:00.000         0:00:00.000         
 Im                  0.000               0.000               
@@ -110,7 +110,7 @@ E range min (V)     -5.000              -5.000
 E range max (V)     5.000               5.000               
 dq                  0.000               0.000               
 unit dq             mA.h                mA.h                
-dtq (s)             1.000               1.000               
+dtq (s)             0.000               1.000               
 dQM                 0.000               0.000               
 unit dQM            mA.h                mA.h                
 dxM                 0.000               0.000               

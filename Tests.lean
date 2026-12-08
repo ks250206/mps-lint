@@ -1,4 +1,5 @@
 import MpsLintTests.Coverage
+import MpsLintTests.Dataset
 import MpsLintTests.ModularControl
 import MpsLintTests.ModuloBat
 import MpsLintTests.Parser
@@ -12,4 +13,5 @@ def main : IO Unit := do
   checkModuloBat
   checkNonMb
   checkCoverage
+  checkDataset
   IO.println "Passed MPS parser and lint regression checks."
