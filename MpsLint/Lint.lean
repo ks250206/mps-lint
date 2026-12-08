@@ -15,7 +15,7 @@ private def checkTechnique (t : Technique) (previous : Array Nat) (doc : Documen
   checkSequenceTable t
   checkEcLabLayout t doc.ecLabRelease doc.software
   let native := doc.nativeRelease?
-  let limit := deviceProfile? doc.device
+  let limit := deviceProfile? doc.device doc.ecLabRelease
   checkDeviceRows limit t
   let size := t.sequenceCount?.getD 1
   match t.name with

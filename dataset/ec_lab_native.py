@@ -8,7 +8,9 @@ and accepts the channel's settings, and reads what EC-Lab reports:
   Messages box only after View > Messages; without it `messages` is null);
 - accepted: the channel is back in Read mode, and the script saves the channel's settings with
   EC-Lab's own Experiment > Save Settings As dialog, so `mutants.py ingest` can tell whether
-  EC-Lab kept or changed the value.
+  EC-Lab kept or changed the value;
+- not_loaded: LoadSettings returned 0 and EC-Lab did not read the file (11.50 does this for files
+  saved by 11.62); the channel keeps its previous settings, and `ingest` skips the result.
 
 In OLE-COM mode EC-Lab answers its own questions with yes (for example "Force dt1 (s) to 0 and
 continue ?"); those lines are kept in `messages`.
@@ -35,8 +37,9 @@ from ctypes import wintypes
 from pathlib import Path
 
 # Experiment > Save Settings As command id by release, read from the menu of each release (Run is 19
-# in both and is never sent).
-SAVE_SETTINGS_AS = {"11.62": 10, "11.72": 10}
+# in all of them and is never sent). The 11.50 menu has two more items (3 and 5) and the same ids from
+# 6 on, and the script still checks the title of the dialog that opens.
+SAVE_SETTINGS_AS = {"11.50": 10, "11.62": 10, "11.72": 10}
 SAVE_DIALOG_TITLE = "Save Settings As"
 WM_SETTEXT, WM_GETTEXT, WM_GETTEXTLENGTH = 0x000C, 0x000D, 0x000E
 WM_COMMAND, WM_CLOSE, BM_CLICK = 0x0111, 0x0010, 0x00F5
@@ -149,6 +152,11 @@ def shown_channel(main):
     return numbers[0]
 
 
+def shown_texts(main):
+    """Visible texts of the status bar, such as the device type ("VMP3") and "Channel 12"."""
+    return [window_text(h) for h in windows(main) if class_name(h) == "TStaticText" and user32.IsWindowVisible(h)]
+
+
 def red_share(h):
     """Share of red pixels in a panel, painted by the panel itself so it works when covered."""
     left, top, right, bottom = rect_of(h)
@@ -214,10 +222,13 @@ def save_settings_as(main, command, target, timeout=15.0):
     if window_text(dialog) != SAVE_DIALOG_TITLE:
         user32.PostMessageW(dialog, WM_CLOSE, 0, 0)
         return f"expected the {SAVE_DIALOG_TITLE} dialog, got {window_text(dialog)!r}"
-    name_box = next((c for c in windows(dialog) if class_name(c) == "Edit" and user32.IsWindowVisible(c)
-                     and class_name(user32.GetParent(c)) == "ComboBox"
-                     and class_name(user32.GetParent(user32.GetParent(c))) == "FloatNotifySink"), None)
-    save = next((c for c in windows(dialog) if class_name(c) == "Button" and user32.GetDlgCtrlID(c) == 1), None)
+    name_box = save = None
+    while time.time() < end and (name_box is None or save is None):  # the dialog fills in its controls
+        time.sleep(0.2)
+        name_box = next((c for c in windows(dialog) if class_name(c) == "Edit" and user32.IsWindowVisible(c)
+                         and class_name(user32.GetParent(c)) == "ComboBox"
+                         and class_name(user32.GetParent(user32.GetParent(c))) == "FloatNotifySink"), None)
+        save = next((c for c in windows(dialog) if class_name(c) == "Button" and user32.GetDlgCtrlID(c) == 1), None)
     if name_box is None or save is None:
         user32.PostMessageW(dialog, WM_CLOSE, 0, 0)
         return "file name box or Save button not found"
@@ -281,9 +292,16 @@ def run(args):
         if shown_channel(main) != args.channel:
             raise RuntimeError(f"EC-Lab shows channel {shown_channel(main)}, not {args.channel}: "
                                "select that channel in EC-Lab first")
+        if device_type not in shown_texts(main):
+            raise RuntimeError(f"EC-Lab shows {shown_texts(main)}, not a {device_type}: "
+                               "select that device in EC-Lab first")
         result = {"id": path.stem, "software": f"EC-Lab {release}", "device_type": device_type,
                   "LoadSettings": returned, "messages": new_lines(before, messages(main))}
-        if modify_mode(main):
+        if not returned:
+            # The file was not read at all (11.50 refuses files saved by 11.62); the channel keeps
+            # its previous settings, so there is nothing of this mutant to save.
+            result.update(outcome="not_loaded", resaved=None)
+        elif modify_mode(main):
             result.update(outcome="rejected", resaved=None)
         else:
             resaved = f"r-{path.stem}.mps"
