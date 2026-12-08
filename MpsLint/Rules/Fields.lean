@@ -5,7 +5,11 @@ namespace MpsLint.Rules
 abbrev Checks := StateM (Array Diagnostic)
 
 def report (line : Nat) (code msg : String) : Checks Unit :=
-  modify (·.push ⟨line, code, msg⟩)
+  modify (·.push ⟨line, code, msg, .error⟩)
+
+/-- Mark a part of the file that the rules read but do not interpret. -/
+def uncovered (line : Nat) (code msg : String) : Checks Unit :=
+  modify (·.push ⟨line, code, msg, .warning⟩)
 
 -- Report the sequence even if the offending row (and hence its line) is absent.
 def requiredCell (t : Technique) (key : String) (col : Nat) : Checks (Option String) := do

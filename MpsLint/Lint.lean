@@ -12,7 +12,7 @@ open Rules
 
 private def checkTechnique (t : Technique) (previous : Array Nat) (doc : Document) : Checks Unit := do
   checkSequenceTable t
-  checkEcLabLayout t doc.ecLabRelease
+  checkEcLabLayout t doc.ecLabRelease doc.software
   let size := t.sequenceCount?.getD 1
   match t.name with
   | "Loop" => checkLoop t previous

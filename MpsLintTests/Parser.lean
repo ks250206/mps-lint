@@ -14,7 +14,7 @@ def checkParser : IO Unit := do
   let raw := (syntheticFile "Synthetic" [row "Ns" ["0","1"]] ++ "\n" ++ field "unit").toUTF8
   let bytes := raw ++ ByteArray.mk #[181] ++ ("A" ++ String.ofList (List.replicate 18 ' ') ++ "mA").toUTF8
   let legacy := parse bytes
-  check (legacy.techniques[0]!.rows[1]!.cells == #["µA","mA"] && (lint legacy).isEmpty) "legacy byte alignment"
+  check (legacy.techniques[0]!.rows[1]!.cells == #["µA","mA"] && (codesOf .error legacy).isEmpty) "legacy byte alignment"
   let desc := "synthetic text longer than a single fixed-width table cell"
   let doc := parse (syntheticFile "External Application" [field "Parameters" ++ desc]).toUTF8
   check (doc.techniques[0]!.rows[0]!.cells == #[desc]) "long scalar text"
