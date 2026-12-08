@@ -409,18 +409,21 @@ def rates(counts):
     return {"precision": (tp, tp + fp), "recall": (tp, tp + fn), "specificity": (tn, tn + fp)}
 
 
-def weighted(rows, population, criterion):
-    """Horvitz-Thompson totals over the catalog.
+def weights(rows, population):
+    """How many catalog mutants each label stands for (Horvitz-Thompson).
 
     A label from `sample` stands for (N_s - c_s) / n_s mutants of its stratum: n_s counts those
     labels and c_s the stratum's labels chosen any other way. Labels chosen otherwise stand for
     themselves; `sample` never draws a labeled mutant, so they lie outside the random draws."""
     drawn = Counter(r["stratum"] for r in rows if r.get("sampling") == SAMPLING)
     fixed = Counter(r["stratum"] for r in rows if r.get("sampling") != SAMPLING)
+    return [(population[r["stratum"]] - fixed[r["stratum"]]) / drawn[r["stratum"]]
+            if r.get("sampling") == SAMPLING else 1 for r in rows]
+
+
+def weighted(rows, population, criterion):
     totals = Counter()
-    for r in rows:
-        s = r["stratum"]
-        weight = (population[s] - fixed[s]) / drawn[s] if r.get("sampling") == SAMPLING else 1
+    for r, weight in zip(rows, weights(rows, population)):
         totals[outcome(r["native"], r["lint"], criterion)] += weight
     return totals
 
@@ -445,14 +448,24 @@ def ratio(totals, metric):
 
 
 def bootstrap(rows, population, criterion, metric, reps, seed=0):
+    """Percentile interval from resampling the random draws within strata, weights held fixed.
+
+    A stratum with one draw has no spread of its own, so such strata are pooled by verdict;
+    otherwise many small strata would make the interval too narrow."""
+    drawn = Counter(r["stratum"] for r in rows if r.get("sampling") == SAMPLING)
     groups, fixed = defaultdict(list), []
-    for r in rows:
-        (groups[r["stratum"]] if r.get("sampling") == SAMPLING else fixed).append(r)
+    for r, weight in zip(rows, weights(rows, population)):
+        if r.get("sampling") != SAMPLING:
+            fixed.append((r, weight))
+        else:
+            groups[r["stratum"] if drawn[r["stratum"]] > 1 else r["stratum"].split("|")[0]].append((r, weight))
     rng = random.Random(seed)
     values = []
     for _ in range(reps):
-        draw = fixed + [rng.choice(g) for g in groups.values() for _ in g]
-        value = ratio(weighted(draw, population, criterion), metric)
+        totals = Counter()
+        for r, weight in fixed + [rng.choice(g) for g in groups.values() for _ in g]:
+            totals[outcome(r["native"], r["lint"], criterion)] += weight
+        value = ratio(totals, metric)
         if value is not None:
             values.append(value)
     if not values:

@@ -132,6 +132,18 @@ class ScoringTests(unittest.TestCase):
         self.assertEqual((totals["FN"], totals["TN"], totals["TP"]), (49.5, 50.5, 11))
         self.assertEqual(mutants.covered(rows, population), 111)
 
+    def test_single_draw_strata_still_vary(self):
+        population = {"error|1": 10, "error|2": 10, "pass|1": 100}
+        drawn = mutants.SAMPLING
+        rows = [{"stratum": "error|1", "native": "rejected", "lint": "error", "sampling": drawn},
+                {"stratum": "error|2", "native": "preserved", "lint": "error", "sampling": drawn},
+                {"stratum": "pass|1", "native": "preserved", "lint": "pass", "sampling": drawn},
+                {"stratum": "pass|1", "native": "rejected", "lint": "pass", "sampling": drawn}]
+        self.assertAlmostEqual(mutants.ratio(mutants.weighted(rows, population, "accept"), "precision"), 0.5)
+        low, high = mutants.bootstrap(rows, population, "accept", "precision", 400)
+        self.assertLess(low, 0.5)
+        self.assertGreater(high, 0.5)
+
     def test_population_leaves_out_pinned_labels(self):
         ids = [i for i in (mutants.mutant_id("s", 1, r, 0, "x") for r in range(50))
                if mutants.split_of({"id": i}) == "holdout"][:3]
