@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lean:
+    name: Lean build and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # Installs the toolchain from lean-toolchain, then runs `lake build` and `lake test`.
+      - uses: leanprover/lean-action@v1
+        with:
+          build: true
+          test: true
+          lint: false
+      - name: Dataset tooling tests
+        run: python3 dataset/test_mutants.py
+
+  rust:
+    name: Rust tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: Check formatting
+        run: cargo fmt --check
+      - name: Test
+        run: cargo test --locked
+
+  parity:
+    name: Lean and Rust parity
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: leanprover/lean-action@v1
+        with:
+          build: true
+          test: false
+          lint: false
+      - uses: dtolnay/rust-toolchain@stable
+      # Builds both binaries and compares them on every input inside the repository: the .mps files, all catalog and
+      # label mutants with their variants, the hand-made edge files, the CLI cases and 3000 seeded random files.
+      # Exits 1 on any mismatch.
+      - name: Compare the Lean and Rust binaries
+        run: python3 scripts/parity.py

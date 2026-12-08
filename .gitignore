@@ -22,3 +22,4 @@ mpslists*.txt
 .lake/
 .DS_Store
 __pycache__/
+/rust/target/
