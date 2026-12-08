@@ -29,7 +29,7 @@ private def gcpl := syntheticFile "Galvanostatic Cycling with Potential Limitati
 private def checkLayoutCoverage : IO Unit := do
   warnings "unversioned EC-Lab layout" gcpl ["COVERAGE-LAYOUT"]
   checkWarnings "assumed EC-Lab layout" (parse gcpl.toUTF8 (some (11, 50))) []
-  for version in ["11.50", "11.62.9"] do
+  for version in ["11.50", "11.62.9", "11.72.4"] do
     warnings s!"EC-Lab {version} layout" (ecLabVersion version gcpl) []
   let noDxM := gcpl.replace (row "dxM" ["0"] ++ "\r\n") ""
   let constructed : Document := {

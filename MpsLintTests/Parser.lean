@@ -19,5 +19,10 @@ def checkParser : IO Unit := do
   let doc := parse (syntheticFile "External Application" [field "Parameters" ++ desc]).toUTF8
   check (doc.techniques[0]!.rows[0]!.cells == #[desc]) "long scalar text"
   checkCodes "repeated ordinary labels" (syntheticFile "Synthetic" [row "vs." ["Ref"], row "vs." ["Eoc"]]) []
+  let withDevice := sample.replace "Technique : 1" "Device : VMP3\r\n\r\nTechnique : 1"
+  check ((parse withDevice.toUTF8).device == some "VMP3") "header device"
+  check ((parse sample.toUTF8).device == none) "no header device"
+  let deviceRow := syntheticFile "Synthetic" [row "Ns" ["0"], "Device : VMP3"]
+  check ((parse deviceRow.toUTF8).device == none) "device text inside a technique"
 
 end MpsLintTests

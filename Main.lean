@@ -2,7 +2,7 @@ import MpsLint
 
 open MpsLint
 
-private def usage := "Usage: mps-lint [--summary] [--strict] [--assume-ec-lab=11.50|11.62] [--] FILE.mps ..."
+private def usage := "Usage: mps-lint [--summary] [--strict] [--assume-ec-lab=11.50|11.62|11.72] [--] FILE.mps ..."
 
 private def summary (path : String) (doc : Document) : IO Unit := do
   for t in doc.techniques do
@@ -27,6 +27,7 @@ def main (args : List String) : IO UInt32 := do
     else if options && arg == "--strict" then strict := true
     else if options && arg == "--assume-ec-lab=11.50" then assumeEcLabRelease := some (11, 50)
     else if options && arg == "--assume-ec-lab=11.62" then assumeEcLabRelease := some (11, 62)
+    else if options && arg == "--assume-ec-lab=11.72" then assumeEcLabRelease := some (11, 72)
     else if options && (arg == "--help" || arg == "-h") then IO.println usage; return 0
     else if options && arg.startsWith "-" then IO.eprintln usage; return 2
     else files := files.push arg

@@ -57,5 +57,18 @@ structure Document where
   diagnostics : Array Diagnostic := #[]
   ecLabRelease : Option (Nat × Nat) := none
   software : Software := .ecLab
+  /-- The header's `Device :` value, e.g. VMP-300 or VMP3. -/
+  device : Option String := none
+
+/-- EC-Lab releases whose saving was checked against native round-trips: 11.62.9 and 11.72.4
+    saved the same rows and kept or corrected the same mutated cells. -/
+def nativeReleases : List (Nat × Nat) := [(11, 62), (11, 72)]
+
+/-- The release as "11.62" when the native checks of that release apply to the document. -/
+def Document.nativeRelease? (doc : Document) : Option String := do
+  guard (doc.software == .ecLab)
+  let (major, minor) ← doc.ecLabRelease
+  guard (nativeReleases.contains (major, minor))
+  return s!"{major}.{minor}"
 
 end MpsLint
