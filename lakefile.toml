@@ -1,0 +1,19 @@
+name = "mps-lint"
+version = "0.1.0"
+defaultTargets = ["mps-lint"]
+testDriver = "MpsTests"
+
+[[lean_lib]]
+name = "MpsLint"
+
+[[lean_exe]]
+name = "mps-lint"
+root = "Main"
+
+[[lean_lib]]
+name = "MpsLintTests"
+globs = ["MpsLintTests.+"]
+
+[[lean_exe]]
+name = "MpsTests"
+root = "Tests"

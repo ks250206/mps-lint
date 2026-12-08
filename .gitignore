@@ -1,0 +1,6 @@
+refs/
+*.[mM][pP][sS]
+!/output/CCD_MB_0p1-2p0mA_1h.mps
+mpslists*.txt
+.lake/
+.DS_Store

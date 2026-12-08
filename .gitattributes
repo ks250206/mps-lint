@@ -1,0 +1,2 @@
+# Keep the synthetic EC-Lab example's CRLF lines and padded 20-byte fields.
+/output/CCD_MB_0p1-2p0mA_1h.mps -text whitespace=-blank-at-eol,cr-at-eol

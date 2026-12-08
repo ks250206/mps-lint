@@ -1,0 +1,55 @@
+# mps-lint
+
+Bio-Logic EC-Lab・BT-Lab の実験設定ファイル（`.mps`）を読み、構文と手法間・ステップ間の整合性を検査する Lean 4 製 CLI です。機器への接続は不要です。
+
+```sh
+lake build
+.lake/build/bin/mps-lint experiment.mps
+.lake/build/bin/mps-lint --summary experiment.mps another.mps
+lake test
+```
+
+通常は診断だけを標準エラーに出力します。各診断はファイル名、1始まりの行番号、診断コード、理由を含みます。`--summary` を付けると手法の順序、シーケンス表の列数、Modulo Bat の各ステップの制御モードを標準出力に表示します。終了コードは正常が `0`、lint 診断ありが `1`、引数または読み込みエラーが `2` です。複数ファイルを指定すると全件を処理します。
+
+## 検査内容
+
+| 対象 | 検査 |
+| --- | --- |
+| 共通構造 | 先頭識別子、宣言手法数、1からの手法番号、手法名。シーケンス表は0からの `Ns` と各行の列数を照合 |
+| 連結手法の Loop | `goto Ne` が先行する手法に対応するか、`nt times` が非負整数か |
+| Modulo Bat | 各列の制御モード、行ラベルの重複、`lim_nb` と `rec_nb` がそれぞれ0〜3か。有効な制限の種類・アクションと記録条件の種類を検査。Time、Ewe、I では数値と単位欄も検査 |
+| MB 内部の分岐 | Loop の `ctrl_seq` が同じ MB 内の先行シーケンスを指すか、繰り返し回数が非負整数か。有効な `Goto sequence` は同じ MB 内の参照先の存在を検査 |
+| MB の制御値 | CC の直接電流指定と CV の設定値、PEIS の設定値と正の開始・終了周波数を検査 |
+| Modular Galvano（MG）・Modular Potentio（MP） | 各列の `Mode` が0〜2か、モードに応じた時間・設定値・掃引の両端と速度・単位を検査。有効な繰り返しは先行する列への参照が必要。保存された I Range と Bandwidth は各列で照合 |
+| GCPL・CA・CP | ステップ時間の時・分・秒と、有効な繰り返しの参照先を検査。GCPL の終了指示 `9999` を許容 |
+| PEIS・GEIS | 開始・終了周波数が正か、単位が Hz 系か、有効な繰り返しの参照先が存在するかを検査 |
+| Wait | 時間指定形式（`select = 1`）の待機時間と、起点の手法を指定した場合の参照先を検査 |
+| CCCV cycling | 各列で有効な Apply・Hold・Rest とグローバル制限について、条件数（最大4）、条件の種類・数値、制限の比較欄を検査。指定した戻り先が現在または過去のシーケンスかを検査 |
+| Battery Capacity Determination（BCD）・Open Circuit Voltage（OCV） | BCD はステップ時間 `t1` と電位 `EM1`・`EM2`、OCV は休止時間 `tR` の書式を検査 |
+| Tafel Plot・CV・LSV | 掃引速度が正の数値か、単位欄に入力があるかを検査 |
+| External Application | アプリケーション名の入力を確認 |
+
+番号は手法とシーケンスで意味が違います。たとえば「手法2の MB 内で Ns 0 に戻る」のと、「手法3の Loop から手法1に戻る」のは別々に検査されます。MB の制限・記録条件は各列で有効な件数だけを検査します。
+
+MB・MG・MP の `Ns` 行が省略され、全パラメーターが1列の場合は、その列を `Ns 0` として同じ検査を適用します。`--summary` にも1シーケンスと表示します。複数列があるのに `Ns` 行が欠けている場合は MB で `MB-NS`、MG・MP で `MOD-NS` を報告します。
+
+## 対応する書式と範囲
+
+先頭行は `EC-LAB SETTING FILE` と `BT-LAB SETTING FILE` に対応します。CRLF・LF、UTF-8 BOM の有無に対応します。`Ns` 表のラベルとセルは20バイト幅として分割し、途中の空欄を保持します。各フィールドを UTF-8 として読めない場合は1バイトずつ文字に対応させるため、非 UTF-8 の単位記号が後続列をずらしません。旧形式の任意の日本語文字列については文字コードを自動判定していません。MB・MG・MP 以外で `Ns` のない手法ではラベル以降を1つの値として扱い、長い文字列も保持します。
+
+未知の手法・行・制御モードも読み込み、共通の構造検査を適用します。固有の意味まで検査する範囲は上表のとおりです。数値・単位欄の検査は上表の条件と書式を対象とし、機種別の許容レンジや実験条件の妥当性は判定しません。
+
+`MpsLint.parse` はバイト列から行番号付きの手法・パラメーター行・セルを取り出し、`MpsLint.lint` は診断配列を返します。回帰テストはコード内で組み立てた架空の設定だけで実行できます。
+
+## ソース構成
+
+| モジュール | 担当 |
+| --- | --- |
+| `MpsLint/Model.lean`・`Parser.lean` | 行・セル・手法・診断の型と、設定ファイルからそれらを読み取る処理 |
+| `MpsLint/Rules/Fields.lean`・`Sequences.lean` | 必須値・数値・時間の検査と、シーケンス表の形・列番号・参照先の検査 |
+| `MpsLint/Rules/Linked.lean` | 複数の手法にまたがる Loop と Wait の参照 |
+| `MpsLint/Rules/ModularControl.lean`・`ModuloBat.lean`・`Cccv.lean` | MG・MP のモード別制御、MB の制御と条件、CCCV の段階ごとの条件 |
+| `MpsLint/Rules/Standard.lean` | OCV、CV、EIS などの手法別パラメーターと繰り返し |
+| `MpsLint/Lint.lean`・`Main.lean` | 手法に対応する規則の適用と診断の集約、CLI の入出力 |
+
+`MpsLintTests/` に構文・手法別の回帰テストと、架空の入力を作る共通関数があります。
