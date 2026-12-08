@@ -35,6 +35,22 @@ class SeedTests(unittest.TestCase):
             mutants.mutate(self.lines, cell, "x" * 21)
 
 
+class SkillExampleTests(unittest.TestCase):
+    def test_native_example_renders_the_seed(self):
+        """The skill's all-technique example is the native seed in writer form."""
+        import importlib.util
+        import json
+        skill = mutants.ROOT / "skills" / "biologic-mps"
+        spec = importlib.util.spec_from_file_location("write_mps", skill / "scripts" / "write_mps.py")
+        writer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(writer)
+        example = json.loads((skill / "examples" / "native-techniques-11.62.json").read_text(encoding="utf-8"))
+        _, rendered = mutants.read_seed_bytes(writer.render(example))
+        _, seed = mutants.read_seed(SEED)
+        cells = lambda cs: [(c.technique, c.name, c.key, c.column, c.value) for c in cs]  # noqa: E731
+        self.assertEqual(cells(rendered), cells(seed))
+
+
 class OperatorTests(unittest.TestCase):
     def kinds(self, value, siblings=()):
         return dict((op, new) for op, new in mutants.operators(value, list(siblings)))

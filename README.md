@@ -56,7 +56,9 @@ MB・MG・MP の `Ns` 行が省略され、全パラメーターが1列の場合
 | コード | 対象 | 意味 |
 | --- | --- | --- |
 | `COVERAGE-TECHNIQUE` | 「検査内容」の表にない手法名 | 共通の構造だけを検査し、値は解釈していない。名前は完全一致で判定するため、GCPL2 などの派生手法もここに入る |
-| `COVERAGE-MB-MODE` | MB の `ctrl_type` が CC・CV・CC-CV・PEIS・Loop・Rest 以外 | その列の制御値は未検査。制限と記録条件は検査する |
+| `COVERAGE-MB-MODE` | MB の `ctrl_type` が CP・CR・GEIS（11.72.4 が保持した種類）、またはバージョンのないファイルで CC・CV・CC-CV・PEIS・Loop・Rest 以外 | その列の制御値は未検査。制限と記録条件は検査する |
+| `COVERAGE-MB-LIMIT` | 有効な MB 制限の種類が `Time, Ewe, Ece, Ewe-Ece, I, \|I\|, \|Q\|, Power` 以外 | 11.72.4 で保持を確かめた種類ではない。11.72.4 は未知の種類を Time に置き換えた |
+| `COVERAGE-MB-RECORD` | 有効な MB 記録条件の種類が `Time, Ewe` 以外の制限の種類（`I` など） | 保持を確かめた記録の種類ではない。未知の名前は `MB-RECORD-TYPE` |
 | `COVERAGE-LAYOUT` | GCPL と MB の行順 | BT-Lab のファイル、バージョンのない EC-Lab のファイル、11.50・11.62・11.72 系以外の EC-Lab では行順を検査していない |
 
 ## EC-Lab 11.50・11.62・11.72 の設定値の補正
@@ -65,10 +67,27 @@ EC-Lab 11.50・11.62・11.72 のファイル（または `--assume-ec-lab` で�
 
 | コード | 対象 |
 | --- | --- |
-| `GCPL-REST-INTERVAL` | 電流指定が 0、`t1` と `tM` が 0、`tR` が正の休止段で `dt1 (s)` が非ゼロ。EC-Lab はこの間隔を 0 秒で保存した |
+| `GCPL-NS0` | GCPL の Ns 0 で `Is, t1, dE1, dt1, EM, tM, Im, dI/dt, dq, dtq, dQM, dxM` のどれかが非ゼロ。Ns 0 は休止（`tR`）だけの段で、EC-Lab はこれらを 0 にした。最初の電流段は Ns 1 に置く |
+| `GCPL-LOOP-TARGET` | GCPL の `nc cycles` が正で `goto Ns'` が 0。EC-Lab 11.72.4 は「Ns' must be > 0」として `goto Ns'` と `nc cycles` を 0 に戻した |
 | `MB-TIME-UNIT` | 有効な Time 制限の単位が選択肢 `d, h, mn, s, ms` の範囲外 |
 | `MB-PEIS-FREQ-UNIT` | MB 内 PEIS の開始・終了周波数の単位が選択肢 `MHz, kHz, Hz, mHz, uHz` の範囲外 |
 | `PEIS-AMPLITUDE` | 通常の PEIS の Single sine モードで `Va (mV)` に数値として読めない文字列がある |
+| `NATIVE-ROWS` | OCV・CA・CP・CV・LSV・PEIS（Single sine）・GEIS（Single sine）・BCD・GCPL・Loop の行ラベルの並びが、3つの版の保存ファイルと違う。EC-Lab 11.72.4 は行をラベルで読み、CV の `Reverse scan`（正しくは `Reverse Scan`）を読まずに既定値 0 で保存した |
+| `MB-ACTION` | 有効な MB 制限の動作が `Next sequence, Goto sequence, Stop` 以外。11.72.4 は `End technique` や未知の名前を `Next sequence` に置き換えた（`Stop experiment`・`Stop technique` は `Stop` として保持） |
+| `MB-LIMIT-TYPE` | 有効な MB 制限の種類が `Q`。11.72.4 は `\|Q\|` として保存した |
+| `MB-MODE` | MB の `ctrl_type` が 11.72.4 の保持した種類（CC・CV・CC-CV・Rest・CP・CR・PEIS・GEIS・Loop）以外。CA・OCV・未知の名前は CC になった |
+| `MB-SIGN` | MB の CC・CC-CV で、絶対電流の `ctrl1_val` が負。11.72.4 は向きを `charge/discharge` で決め、Discharge の負の値を正の値で保存した |
+| `MB-CC-REFERENCE` | MB の CC の `ctrl1_val_vs` が空欄か `Ictrl`。EC-Lab は空欄を列によって `<None>` か `Ictrl`（直前の制御電流に対する相対値）で埋め、`Ictrl` には「it will not be possible to apply I vs. Ictrl」と注記した。絶対電流は `<None>` と書く |
+| `VS-REFERENCE` | 手法の `vs.` 行、MB の CC・CV の `ctrl1_val_vs` が空欄、または電位で `Ref, Eoc, Ectrl, Emeas`・電流で `<None>, Ictrl` 以外。EC-Lab は `Li` を `Eoc`、CC の `Ref` を `<None>` にした。空欄の CV の `vs.` と MB の CV の基準は `Eoc` になった |
+| `MB-LIMIT-UNIT` | 有効な MB 制限・記録条件の単位が種類の量と合わない（Ewe・Ece・Ewe-Ece は `V, mV`、I・\|I\| は電流、\|Q\| は `mA.h` などの電荷）。EC-Lab は数値を残して単位だけを置き換えた（\|I\| の `V` は `mA`、`mAh` は `mA.h`） |
+| `MB-RECORD-TYPE` | 有効な MB 記録条件の種類が未知の名前。EC-Lab は `Time` にした |
+| `MB-COMP` | 有効な MB 制限（Time 以外）の比較が `<`・`>` 以外。EC-Lab 11.50 は `>=` と `=>` を `<` にした（停止条件が逆になる） |
+| `MB-DIRECTION` | MB の CC・CC-CV の `charge/discharge` が `Charge`・`Discharge` 以外。EC-Lab 11.50 は `charge`（小文字）や `Plating` を `Discharge` にした |
+| `DECIMALS` | MB の `ctrl1_val`〜`ctrl3_val`、有効な MB 制限・記録条件の値、GCPL の `Is` で、小数部が4桁以上（末尾の0は数えない）。EC-Lab 11.50 は小数3桁に丸めて保存した（`0.0785` → `0.079`、`3.6125` → `3.612`）。`78.5` と小さい単位で書けば保持される |
+
+Time 制限の比較が `>` 以外のときは `MB-TIME-COMP` をエラーとして報告します。EC-Lab は「Only '>' is allowed with time limits」として確定を拒否しました。MB の CC・CC-CV で `Apply I/C` が `I` のとき、`ctrl1_val_unit` が電流の単位でなければ `MB-UNIT` をエラーとして報告します（EC-Lab 11.50 は `xA` を数値はそのまま `mA` にし、`I Range` も 100 uA から 100 mA に上げて確定しました。値が1000倍になるため、補正ではなく誤りとして扱います）。
+
+`GCPL-NS0` は3つの版で、変異ラベルとゼロコンテキスト試験のファイルで確かめました（休止だけの段でも Ns 1 以降なら `dt1` は保持）。空欄の CV の `vs.` も3つの版で `Eoc` になりました。`GCPL-LOOP-TARGET`、`NATIVE-ROWS` から `MB-RECORD-TYPE` までの行、`MB-TIME-COMP` は、11.72.4 と 11.50 の仮想 VMP-300 に同じ71件の試験ファイルを読み込ませて確かめ、確定の成否と保存値がすべて一致しました（`MB-TIME-UNIT`・`MB-PEIS-FREQ-UNIT`・`PEIS-AMPLITUDE` は変異ラベルで3つの版を確認済み）。11.62 でも同じ扱いと仮定しています。`DECIMALS`・`MB-COMP`・`MB-DIRECTION` は 11.50 の仮想 VMP3 で観測した置き換えで、11.62・11.72 でも同じと仮定しています（PEIS の `E (V)` などは4桁のまま保持されたので対象外）。11.72.4 で読み込み時に注記がなかったもの（固定の `I Range` を超える電流など）は検査しません。
 
 通常モードは警告を表示して処理を続けます。`--strict` は検査範囲と設定値補正の両方の警告を終了コード `1` として扱います。[ネイティブ検証例と再現手順](dataset/README.md)
 
@@ -80,7 +99,7 @@ EC-Lab 11.50・11.62・11.72 のファイル（または `--assume-ec-lab` で�
 | --- | --- | --- | --- |
 | `EIS-FREQ-MAX` | PEIS・GEIS の `fi`・`ff`、MB 内 PEIS の開始・終了周波数 | 1 MHz を超える値。EC-Lab は確認を出して 1 MHz にした | 11.50・11.62 のファイルで 7 MHz を超える値。EC-Lab 11.50・11.62.9 は 7 MHz にした。11.72.4 は 10 MHz も保持したので、11.72 では警告しない |
 | `DEVICE-BANDWIDTH` | 全手法の `Bandwidth`（各列） | 7 を超える値。EC-Lab は 7 にした | 9 を超える値。EC-Lab は 9 にした |
-| `DEVICE-I-RANGE` | 全手法の `I Range`（各列） | `100 nA`・`10 nA`。EC-Lab は `10 mA` にした | なし |
+| `DEVICE-I-RANGE` | 全手法の `I Range`（各列） | `100 nA`・`10 nA`。EC-Lab は `10 mA` にした。選択肢名（`Auto, 1 A, 100 mA, 10 mA, 1 mA, 100 uA, 10 uA, 1 uA`）以外も警告 | 選択肢名（上の名前と `100 nA, 10 nA`）以外。11.72.4 は `100 µA` を `10 mA` に置き換えた。正しくは `100 uA` |
 
 周波数は単位を換算して厳密に比較します。`1001.000 kHz` も VMP3 では警告します。EC-Lab は3つの版とも MHz 単位の値だけを 1 MHz に直し、この値はそのまま保存しました。VMP-300 の `100 nA`・`10 nA` は、アナログフィルター（`Ewe,I filtering`）が `<None>` のファイルでは確定を拒否されました。この条件は検査していません。[機種別の観測結果](dataset/README.md)
 

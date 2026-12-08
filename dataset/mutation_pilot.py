@@ -26,7 +26,7 @@ class Case(NamedTuple):
 CASES = (
     Case("01-ocv-duration", 1, "tR (h:m:s)", 0, "0:05:00.000", "0:06:30.000", "preserved"),
     Case("02-loop-plus", 13, "goto Ne", 0, "12", "+12", "preserved", saved="12"),
-    Case("03-gcpl-rest", 9, "dt1 (s)", 0, "0.000", "1.000", "corrected", "GCPL-REST-INTERVAL", "0.0000"),
+    Case("03-gcpl-rest", 9, "dt1 (s)", 0, "0.000", "1.000", "corrected", "GCPL-NS0", "0.0000"),
     Case("04-bcd-polarity", 8, "Is2", 0, "-0.200", "0.200", "rejected", "BCD-DIRECTION"),
     Case("05-mb-time", 12, "lim1_value", 0, "1.000", "0.000", "rejected", "MPS-QUANTITY"),
     Case("06-mb-time-unit", 12, "lim1_value_unit", 0, "h", "mA", "corrected", "MB-TIME-UNIT", "s"),

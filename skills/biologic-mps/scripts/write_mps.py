@@ -48,13 +48,17 @@ def main():
     parser.add_argument("spec", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--linter", default="mps-lint", help="executable name or absolute path")
+    parser.add_argument("--allow-warnings", action="store_true",
+                        help="save the file when the linter reports only warnings; by default a warning that "
+                             "EC-Lab would change a value, or a part the linter does not check, stops the writer")
     args = parser.parse_args()
     try:
         data = render(json.loads(args.spec.read_text(encoding="utf-8")))
         with tempfile.TemporaryDirectory(dir=args.output.parent) as directory:
             candidate = Path(directory) / args.output.name
             candidate.write_bytes(data)
-            subprocess.run([args.linter, "--summary", "--", str(candidate)], check=True)
+            strict = [] if args.allow_warnings else ["--strict"]
+            subprocess.run([args.linter, "--summary", *strict, "--", str(candidate)], check=True)
             # Publish the exact verified bytes without overwriting an existing protocol.
             os.link(candidate, args.output)
     except (OSError, ValueError, KeyError, IndexError, TypeError, subprocess.CalledProcessError) as error:

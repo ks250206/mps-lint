@@ -74,6 +74,11 @@ def checkEisCeiling (device : Option DeviceProfile) (t : Technique) (key unitKey
     warn (t.row? key).get!.line "EIS-FREQ-MAX"
       s!"{key} {value} {unit} at Ns {col} exceeds the {device.name} upper limit of {label}; EC-Lab sets it to {label}"
 
+/-- I Range names EC-Lab 11.72.4 kept on a VMP-300 channel. It saved `100 µA` as 10 mA ("shunt 12 A is not
+    available"), and earlier probes saw 1 nA, 400 mA and 10 A replaced as well. -/
+def vmpRanges : List String :=
+  ["Auto", "1 A", "100 mA", "10 mA", "1 mA", "100 uA", "10 uA", "1 uA", "100 nA", "10 nA"]
+
 /-- Bandwidth and I Range rows of any technique, against the device's choices. -/
 def checkDeviceRows (device : Option DeviceProfile) (t : Technique) : Checks Unit := do
   let some device := device | return
@@ -87,5 +92,10 @@ def checkDeviceRows (device : Option DeviceProfile) (t : Technique) : Checks Uni
       if row.key == "I Range" && device.missingRanges.contains cell then
         warn row.line "DEVICE-I-RANGE"
           s!"I Range {cell} at Ns {col} is not available on the {device.name}; EC-Lab sets it to 10 mA"
+      else if row.key == "I Range" && !cell.isEmpty && !vmpRanges.contains cell then
+        let ascii := (cell.replace "µ" "u").replace "μ" "u"
+        let advice := if vmpRanges.contains ascii then s!"; write '{ascii}'" else ""
+        warn row.line "DEVICE-I-RANGE"
+          s!"I Range '{cell}' at Ns {col} is not an I Range name of the {device.name}; EC-Lab replaces it{advice}"
 
 end MpsLint.Rules
