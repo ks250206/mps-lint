@@ -2,16 +2,20 @@ name: Release
 
 # Pushing a Semantic Versioning tag such as v0.1.0 builds the Rust binary for three targets and publishes a
 # GitHub release. A tag with a pre-release part, such as v0.2.0-rc.1, publishes a pre-release.
+# A pull request that changes this workflow or the Rust crate runs the same builds and packages as a check,
+# named mps-lint-dev-<target>, without the tag check, the attestation and the release.
 on:
   push:
     tags: ['v*.*.*']
+  pull_request:
+    paths: ['.github/workflows/release.yml', 'rust/**']
 
 permissions:
   contents: read
 
 jobs:
   version:
-    name: Check the tag
+    name: Check the version
     runs-on: ubuntu-latest
     outputs:
       prerelease: ${{ steps.check.outputs.prerelease }}
@@ -24,11 +28,20 @@ jobs:
         shell: python
         env:
           TAG: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
         run: |
           import os
           import re
           import sys
           import tomllib
+
+          if os.environ["REF_TYPE"] != "tag":
+              with open("rust/Cargo.toml", "rb") as f:
+                  crate = tomllib.load(f)["package"]["version"]
+              print(f"rust/Cargo.toml version {crate}; the tag is checked only when a tag is pushed")
+              with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+                  out.write("prerelease=false\n")
+              sys.exit(0)
 
           # The regular expression suggested by https://semver.org (Semantic Versioning 2.0.0).
           SEMVER = re.compile(
@@ -74,7 +87,8 @@ jobs:
           - target: x86_64-unknown-linux-musl
             os: ubuntu-latest
     env:
-      TAG: ${{ github.ref_name }}
+      # A pull request has no tag; its ref name (5/merge) would put a / into the file names.
+      TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
       TARGET: ${{ matrix.target }}
       RUSTFLAGS: ${{ matrix.rustflags }}
     defaults:
@@ -109,7 +123,7 @@ jobs:
           exe=mps-lint
           if [ "$RUNNER_OS" = Windows ]; then exe=mps-lint.exe; fi
           mkdir -p "../dist/$name"
-          cp "target/$TARGET/release/$exe" ../README.md ../LICENSE "../dist/$name/"
+          cp "target/$TARGET/release/$exe" ../README.md ../README.en.md ../LICENSE "../dist/$name/"
           cd ../dist
           if [ "$RUNNER_OS" = Windows ]; then
             archive="$name.zip"
@@ -121,6 +135,7 @@ jobs:
           echo "name=$name" >> "$GITHUB_OUTPUT"
           echo "archive=dist/$archive" >> "$GITHUB_OUTPUT"
       - uses: actions/attest-build-provenance@v4
+        if: github.ref_type == 'tag'
         with:
           subject-path: ${{ steps.package.outputs.archive }}
       - uses: actions/upload-artifact@v7
@@ -131,6 +146,7 @@ jobs:
 
   release:
     name: Publish the release
+    if: github.ref_type == 'tag'
     needs: [version, build]
     runs-on: ubuntu-latest
     permissions:
