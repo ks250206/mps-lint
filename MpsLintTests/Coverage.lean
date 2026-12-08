@@ -28,9 +28,11 @@ private def gcpl := syntheticFile "Galvanostatic Cycling with Potential Limitati
 
 private def checkLayoutCoverage : IO Unit := do
   warnings "unversioned EC-Lab layout" gcpl ["COVERAGE-LAYOUT"]
-  checkWarnings "assumed EC-Lab layout" (parse gcpl.toUTF8 (some (11, 50))) []
+  -- The assumed release replaces the coverage warning with its native checks: this partial GCPL lacks
+  -- native rows, and its Ns 0 has a duration that EC-Lab sets to 0.
+  checkWarnings "assumed EC-Lab layout" (parse gcpl.toUTF8 (some (11, 50))) ["NATIVE-ROWS", "GCPL-NS0"]
   for version in ["11.50", "11.62.9", "11.72.4"] do
-    warnings s!"EC-Lab {version} layout" (ecLabVersion version gcpl) []
+    warnings s!"EC-Lab {version} layout" (ecLabVersion version gcpl) ["NATIVE-ROWS", "GCPL-NS0"]
   let noDxM := gcpl.replace (row "dxM" ["0"] ++ "\r\n") ""
   let constructed : Document := {
     techniques := (parse noDxM.toUTF8).techniques, ecLabRelease := some (11, 50) }

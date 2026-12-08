@@ -41,15 +41,20 @@ private def checkBcdDirections (t : Technique) (col : Nat) : Checks Unit := do
       if firstSign == secondSign then
         report line "BCD-DIRECTION" s!"the two BCD currents must have opposite directions (column {col+1})"
 
-private def checkGcplRestInterval (release : String) (t : Technique) (col : Nat) : Checks Unit := do
-  unless t.cell? "Set I/C" col == some "I" &&
-      (t.cell? "Is" col).bind decimalSign? == some 0 &&
-      (t.cell? "t1 (h:m:s)" col).bind durationIsZero? == some true &&
-      (t.cell? "tM (h:m:s)" col).bind durationIsZero? == some true &&
-      (t.cell? "tR (h:m:s)" col).bind durationIsZero? == some false do return
-  if let some row := t.row? "dt1 (s)" then
-    if ((row.cells[col]?).bind decimalSign?).any (· != 0) then
-      warn row.line "GCPL-REST-INTERVAL" s!"EC-Lab {release} saves dt1 (s) as 0 for this rest-only step at Ns {col}"
+/-- Rows EC-Lab 11.50, 11.62.9 and 11.72.4 set to 0 at GCPL Ns 0 ("must be null for Ns = 0"). Ns 0 runs
+    only its rest (tR); a rest-only step at a later Ns kept its dt1. -/
+private def gcplInitialRestZeros : List String :=
+  ["Is", "t1 (h:m:s)", "dE1 (mV)", "dt1 (s)", "EM (V)", "tM (h:m:s)", "Im", "dI/dt", "dq", "dtq (s)",
+   "dQM", "dxM"]
+
+private def checkGcplInitialRest (release : String) (t : Technique) : Checks Unit := do
+  let nonzero := gcplInitialRestZeros.filter fun key =>
+    match t.cell? key 0 with
+    | some value => (decimalSign? value).any (· != 0) || durationIsZero? value == some false
+    | none => false
+  let some first := nonzero.head? | return
+  warn (t.row? first).get!.line "GCPL-NS0"
+    s!"EC-Lab {release} runs only the rest (tR) at GCPL Ns 0 and sets {String.intercalate ", " nonzero} to 0; start the first current step at Ns 1"
 
 private def checkEisColumn (native : Option String) (limit : Option DeviceProfile) (t : Technique) (col : Nat) :
     Checks Unit := do
@@ -82,7 +87,9 @@ private def columnRule? (name : String) (native : Option String) (limit : Option
     numberCell t "EM (V)" col
     if let some value ← requiredCell t "EL (V)" col then
       if value != "pass" then numberCell t "EL (V)" col
-    if let some release := native then checkGcplRestInterval release t col
+    if let some release := native then
+      if col == 0 then checkGcplInitialRest release t
+      checkThreeDecimals release t "Is" col
   | "Chronopotentiometry" => some fun t col => duration t "ts (h:m:s)" col
   | "Chronoamperometry / Chronocoulometry" => some fun t col => duration t "ti (h:m:s)" col
   | "External Application" => some fun t col => discard <| requiredCell t "App Name" col
@@ -98,9 +105,14 @@ def checkStandard (t : Technique) (size : Nat) (native : Option String := none)
     "Chronopotentiometry", "Chronoamperometry / Chronocoulometry", peis, geis]
   if cycleTechniques.contains t.name && ((t.row? "goto Ns'").isSome || (t.row? "nc cycles").isSome) then
     -- A single-sequence export can omit the Ns row. Inactive branches retain saved values.
+    let gcpl := t.name == "Galvanostatic Cycling with Potential Limitation"
     for col in [:size] do
       if let some count ← natural t "nc cycles" col then
         if count > 0 then
-          sequenceTarget t "goto Ns'" col size (allowStop := t.name == "Galvanostatic Cycling with Potential Limitation")
+          sequenceTarget t "goto Ns'" col size (allowStop := gcpl)
+          if let some release := native then
+            if gcpl && (t.cell? "goto Ns'" col).bind String.toNat? == some 0 then
+              warn (t.row? "goto Ns'").get!.line "GCPL-LOOP-TARGET"
+                s!"EC-Lab {release} needs goto Ns' of 1 or more and resets goto Ns' and nc cycles at Ns {col}; Ns 0 is the initial rest"
 
 end MpsLint.Rules
