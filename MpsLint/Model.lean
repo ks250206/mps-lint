@@ -4,7 +4,7 @@ namespace MpsLint
 
 inductive Severity where
   | error
-  /-- The file may be fine, but a part of it was not examined by any specific rule. -/
+  /-- A coverage gap or a setting that may change when EC-Lab imports the file. -/
   | warning
   deriving Repr, BEq
 
@@ -30,6 +30,9 @@ structure Technique where
 
 def Technique.row? (t : Technique) (key : String) : Option Row :=
   t.rows.find? (·.key == key)
+
+def Technique.cell? (t : Technique) (key : String) (col : Nat) : Option String :=
+  (t.row? key).bind (·.cells[col]?)
 
 def isModularControl (name : String) : Bool :=
   name == "Modular Galvano" || name == "Modular Potentio"

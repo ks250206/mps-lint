@@ -6,40 +6,53 @@ import tempfile
 from decimal import Decimal
 from itertools import zip_longest
 from pathlib import Path
+from typing import NamedTuple, Optional
 
 SEED = Path(__file__).parent / "vmp300" / "linked.mps"
-# (filename, technique number, row label, zero-based column, seed value, new value)
+
+
+class Case(NamedTuple):
+    stem: str
+    technique: int
+    row: str
+    column: int  # zero-based Ns, or 0 for a scalar
+    old: str
+    new: str
+    native: str  # result of Accept and re-export for the changed cell
+    code: str = ""
+    saved: Optional[str] = None  # spelling from the native file, when changed
+
+
 CASES = (
-    ("01-ocv-duration", 1, "tR (h:m:s)", 0, "0:05:00.000", "0:06:30.000"),
-    ("02-loop-plus", 13, "goto Ne", 0, "12", "+12"),
-    ("03-gcpl-rest", 9, "dt1 (s)", 0, "0.000", "1.000"),
-    ("04-bcd-polarity", 8, "Is2", 0, "-0.200", "0.200"),
-    ("05-mb-time", 12, "lim1_value", 0, "1.000", "0.000"),
+    Case("01-ocv-duration", 1, "tR (h:m:s)", 0, "0:05:00.000", "0:06:30.000", "preserved"),
+    Case("02-loop-plus", 13, "goto Ne", 0, "12", "+12", "preserved", saved="12"),
+    Case("03-gcpl-rest", 9, "dt1 (s)", 0, "0.000", "1.000", "corrected", "GCPL-REST-INTERVAL", "0.0000"),
+    Case("04-bcd-polarity", 8, "Is2", 0, "-0.200", "0.200", "rejected", "BCD-DIRECTION"),
+    Case("05-mb-time", 12, "lim1_value", 0, "1.000", "0.000", "rejected", "MPS-QUANTITY"),
+    Case("06-mb-time-unit", 12, "lim1_value_unit", 0, "h", "mA", "corrected", "MB-TIME-UNIT", "s"),
+    Case("07-mb-peis-unit", 12, "ctrl2_val_unit", 1, "kHz", "mA", "corrected", "MB-PEIS-FREQ-UNIT", "Hz"),
+    Case("08-peis-amplitude", 6, "Va (mV)", 0, "10.000", "abc", "corrected", "PEIS-AMPLITUDE", "0.0"),
+    Case("09-mb-unused-time-unit", 12, "lim1_value_unit", 1, "h", "mA", "inactive", saved="s"),
 )
-# Observed after pressing Accept in EC-Lab, then re-exporting accepted settings.
-NATIVE = {
-    "01-ocv-duration": "preserved",
-    "02-loop-plus": "preserved",
-    "03-gcpl-rest": "corrected",
-    "04-bcd-polarity": "rejected",
-    "05-mb-time": "rejected",
-}
 
 
 def generate(folder):
     seed = SEED.read_bytes().split(b"\r\n")
     folder.mkdir(parents=True, exist_ok=False)
-    for stem, number, label, col, old, new in CASES:
+    locations = {}
+    for case in CASES:
         lines = seed.copy()
-        start = lines.index(f"Technique : {number}".encode()) + 2
+        start = lines.index(f"Technique : {case.technique}".encode()) + 2
         end = next((i for i in range(start, len(lines)) if not lines[i]), len(lines))
-        (index,) = (i for i in range(start, end) if lines[i][:20].rstrip() == label.encode())
-        offset = (col + 1) * 20
+        (index,) = (i for i in range(start, end) if lines[i][:20].rstrip() == case.row.encode())
+        offset = (case.column + 1) * 20
         before = lines[index]
-        if before[offset:offset + 20].rstrip() != old.encode() or len(new.encode()) > 20:
-            raise ValueError(f"seed no longer matches {stem}")
-        lines[index] = before[:offset] + new.encode().ljust(20) + before[offset + 20:]
-        (folder / f"{stem}.mps").write_bytes(b"\r\n".join(lines))
+        if before[offset:offset + 20].rstrip() != case.old.encode() or len(case.new.encode()) > 20:
+            raise ValueError(f"seed no longer matches {case.stem}")
+        lines[index] = before[:offset] + case.new.encode().ljust(20) + before[offset + 20:]
+        (folder / f"{case.stem}.mps").write_bytes(b"\r\n".join(lines))
+        locations[case.stem] = index + 1
+    return locations
 
 
 def normalize(value):
@@ -68,23 +81,55 @@ def parameters(path):
     return result
 
 
+def read_diagnostics(path, stderr, criterion):
+    diagnostics = []
+    pattern = re.compile(re.escape(str(path)) + r":(\d+): (warning: )?([A-Z0-9-]+): (.*)")
+    for line in stderr.splitlines():
+        match = pattern.fullmatch(line)
+        if not match:
+            raise ValueError(f"unexpected linter output: {line}")
+        n, warning, code, message = match.groups()
+        if warning and criterion == "accept":
+            continue
+        # The source line identifies the technique and row. Messages use either
+        # zero-based Ns or one-based columns to identify the cell.
+        field = re.search(r"\b(Ns|column) (\d+)\b", message)
+        ns = None
+        if field:
+            ns = int(field[2]) - (1 if field[1] == "column" else 0)
+        diagnostics.append(("warning" if warning else "error", code, int(n), ns))
+    return diagnostics
+
+
 def score(executable, criterion):
     mismatches = 0
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp) / "mutants"
-        generate(folder)
-        for stem, *_ in CASES:
-            native = NATIVE[stem]
-            expected_error = native == "rejected" or (criterion == "preserve" and native == "corrected")
-            run = subprocess.run([executable, "--", folder / f"{stem}.mps"], capture_output=True, text=True)
+        locations = generate(folder)
+        for case in CASES:
+            path = folder / f"{case.stem}.mps"
+            run = subprocess.run([executable, "--", path], capture_output=True, text=True)
             if run.returncode not in (0, 1):
                 raise ValueError(f"linter failed ({run.returncode}): {run.stderr.strip()}")
-            lint_error = run.returncode == 1
+            diagnostics = read_diagnostics(path, run.stderr, criterion)
+            expected = []
+            rejected = case.native == "rejected"
+            if rejected or (criterion == "preserve" and case.native == "corrected"):
+                severity = "error" if rejected else "warning"
+                expected.append((severity, case.code, locations[case.stem], case.column))
             verdict = "match"
-            if expected_error != lint_error:
-                verdict = "false positive" if lint_error else "false negative"
+            if run.returncode != int(rejected) or diagnostics != expected:
+                if not expected and diagnostics:
+                    verdict = "false positive"
+                elif expected and not diagnostics:
+                    verdict = "false negative"
+                else:
+                    verdict = "diagnostic or exit status mismatch"
                 mismatches += 1
-            print(f"{stem}: EC-Lab={native}, lint={run.returncode}, {verdict}")
+            saved = f" (saved {case.saved})" if case.saved is not None else ""
+            print(f"{case.stem}: EC-Lab={case.native}{saved}, lint={run.returncode}, {verdict}")
+            if verdict != "match":
+                print(f"  expected {expected}, received {diagnostics}")
     return int(mismatches > 0)
 
 
