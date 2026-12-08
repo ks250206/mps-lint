@@ -33,7 +33,11 @@ fn native_warnings() {
             .is_empty(),
         "active first phase"
     );
-    assert!(warnings(&rest.replace("v11.62", "v11.50")).is_empty(), "GCPL warning is release-specific");
+    assert_eq!(
+        warnings(&rest.replace("v11.62", "v11.50")),
+        ["GCPL-REST-INTERVAL"],
+        "11.50 rest-only recording interval"
+    );
     assert_eq!(
         warnings(&rest.replace("EC-LAB SETTING FILE", "BT-LAB SETTING FILE")),
         ["COVERAGE-LAYOUT"],
@@ -63,9 +67,11 @@ fn native_warnings() {
         ["MB-PEIS-FREQ-UNIT"],
         "PEIS end frequency"
     );
+    // 1 of each unit, so that 1 MHz stays within the VMP-300's 7 MHz ceiling in 11.62.
+    let one = changed(&mb, "ctrl2_val", &["3.600", "100.000"], &["3.600", "1.000"]);
     for unit in ["MHz", "kHz", "Hz", "mHz", "uHz"] {
         assert!(
-            warnings(&changed(&mb, "ctrl2_val_unit", &["V", "kHz"], &["V", unit])).is_empty(),
+            warnings(&changed(&one, "ctrl2_val_unit", &["V", "kHz"], &["V", unit])).is_empty(),
             "native frequency unit"
         );
     }
@@ -73,7 +79,11 @@ fn native_warnings() {
     let peis = fixture("peis");
     let bad = changed(&peis, "Va (mV)", &["10.000"], &["abc"]);
     assert_eq!(warnings(&bad), ["PEIS-AMPLITUDE"], "nonnumeric single-sine amplitude");
-    assert!(warnings(&bad.replace("v11.62", "v11.50")).is_empty(), "PEIS warning is release-specific");
+    assert_eq!(
+        warnings(&bad.replace("v11.62", "v11.50")),
+        ["PEIS-AMPLITUDE"],
+        "11.50 nonnumeric single-sine amplitude"
+    );
 
     // EC-Lab 11.72.4 saved the same rows as 11.62.9 and kept or corrected the same mutants.
     let linked = fixture("linked");
@@ -93,4 +103,20 @@ fn native_warnings() {
     assert_eq!(warnings(&as_1172(&bad)), ["PEIS-AMPLITUDE"], "11.72 nonnumeric single-sine amplitude");
     let assumed = bad.replace("EC-LAB for windows v11.62 (software)", "");
     assert_eq!(codes_of(Severity::Warning, &parse_assuming(&assumed, 11, 72)), ["PEIS-AMPLITUDE"], "assumed 11.72");
+}
+
+/// EC-Lab 11.50 kept or corrected the same mutants of its own seed, which has no lim*_Qprev_pct rows.
+#[test]
+fn native_1150_seed() {
+    let old = std::fs::read_to_string(dataset_path("ec-lab-11.50", "vmp300-linked.mps")).expect("11.50 seed");
+    check_codes("11.50 seed", &old, &[]);
+    assert!(errors(&changed(&old, "goto Ne", &["12"], &["+12"])).is_empty(), "11.50 Loop target");
+    for (key, before, after, code) in [
+        ("dt1 (s)", &["0.000", "1.000"][..], &["1.000", "1.000"][..], "GCPL-REST-INTERVAL"),
+        ("Va (mV)", &["10.000"], &["abc"], "PEIS-AMPLITUDE"),
+        ("lim1_value_unit", &["h", "h"], &["mA", "h"], "MB-TIME-UNIT"),
+        ("ctrl2_val_unit", &["V", "kHz"], &["V", "mA"], "MB-PEIS-FREQ-UNIT"),
+    ] {
+        assert_eq!(warnings(&changed(&old, key, before, after)), [code], "11.50 {key}");
+    }
 }

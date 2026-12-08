@@ -17,7 +17,7 @@ fn check_technique(c: &mut Checks, t: &Technique, previous: &[Nat], doc: &Docume
     check_ec_lab_layout(c, t, doc.ec_lab_release.as_ref(), doc.software);
     let native = doc.native_release();
     let native = native.as_deref();
-    let limit = device_profile(doc.device.as_deref());
+    let limit = device_profile(doc.device.as_deref(), doc.ec_lab_release.as_ref());
     let limit = limit.as_ref();
     check_device_rows(c, limit, t);
     let size = t.sequence_count().unwrap_or(1);

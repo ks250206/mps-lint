@@ -1,5 +1,6 @@
-//! Port of `MpsLintTests/Device.lean`: device limits as EC-Lab 11.72.4 applied them to virtual
-//! instruments. A VMP3 lowered EIS frequencies given above 1 MHz to 1 MHz.
+//! Port of `MpsLintTests/Device.lean`: device limits as EC-Lab 11.50, 11.62.9 and 11.72.4 applied
+//! them to virtual instruments. A VMP3 lowered EIS frequencies given above 1 MHz to 1 MHz in all
+//! three; a VMP-300 lowered those above 7 MHz to 7 MHz in 11.50 and 11.62.9 and kept them in 11.72.4.
 
 mod support;
 
@@ -8,6 +9,11 @@ use support::*;
 
 fn as_vmp3(src: &str) -> String {
     src.replace("Device : VMP-300", "Device : VMP3")
+}
+
+/// The fixtures were saved by 11.62; the same file as another release wrote it.
+fn saved_by(version: &str, src: &str) -> String {
+    src.replace("EC-LAB for windows v11.62 (software)", &format!("EC-LAB for windows v{version} (software)"))
 }
 
 #[test]
@@ -43,7 +49,29 @@ fn eis_ceiling() {
     ] {
         assert_eq!(warnings(&as_vmp3(&fi(value, unit))), ["EIS-FREQ-MAX"], "VMP3 fi {value} {unit} exceeds 1 MHz");
     }
-    assert!(warnings(&fi("7.500", "MHz")).is_empty(), "the 1 MHz ceiling applies to the VMP3 only");
+    assert!(warnings(&fi("1.500", "MHz")).is_empty(), "the 1 MHz ceiling applies to the VMP3 only");
+    for (value, unit) in [("7.000", "MHz"), ("7000.000", "kHz"), ("7e6", "Hz"), ("6.9999999", "MHz"), ("0,007", "GHz")]
+    {
+        assert!(warnings(&fi(value, unit)).is_empty(), "VMP-300 fi {value} {unit} is within 7 MHz");
+    }
+    for (value, unit) in
+        [("7.500", "MHz"), ("10.000", "MHz"), ("7.0000001", "MHz"), ("7001", "kHz"), ("8e6", "Hz"), ("70", "MHz")]
+    {
+        assert_eq!(warnings(&fi(value, unit)), ["EIS-FREQ-MAX"], "VMP-300 fi {value} {unit} exceeds 7 MHz in 11.62");
+    }
+    assert_eq!(warnings(&saved_by("11.50", &fi("7.500", "MHz"))), ["EIS-FREQ-MAX"], "VMP-300 7 MHz in 11.50");
+    for value in ["7.500", "10.000"] {
+        assert!(warnings(&saved_by("11.72.4", &fi(value, "MHz"))).is_empty(), "11.72.4 kept VMP-300 fi {value} MHz");
+    }
+    assert!(
+        warnings(&saved_by("11.40", &fi("10.000", "MHz"))).is_empty(),
+        "releases not probed have no VMP-300 ceiling"
+    );
+    assert_eq!(
+        warnings(&saved_by("11.72.4", &as_vmp3(&fi("1.500", "MHz")))),
+        ["EIS-FREQ-MAX"],
+        "the VMP3 ceiling holds in 11.72"
+    );
     assert!(
         warnings(&fi("7.500", "MHz").replace("Device : VMP-300", "Device : VMP-3e")).is_empty(),
         "other models are not assumed to share the VMP3 ceiling"
@@ -59,6 +87,9 @@ fn eis_ceiling() {
     let geis = fixture("geis");
     let geis_fi = changed(&changed(&geis, "fi", &["10.000"], &["1.500"]), "unit fi", &["kHz"], &["MHz"]);
     assert_eq!(warnings(&as_vmp3(&geis_fi)), ["EIS-FREQ-MAX"], "VMP3 GEIS initial frequency");
+    let geis_fast = changed(&changed(&geis, "fi", &["10.000"], &["7.500"]), "unit fi", &["kHz"], &["MHz"]);
+    assert_eq!(warnings(&geis_fast), ["EIS-FREQ-MAX"], "VMP-300 GEIS 7.5 MHz in 11.62");
+    assert!(warnings(&saved_by("11.72.4", &geis_fast)).is_empty(), "VMP-300 GEIS 7.5 MHz in 11.72");
 
     let mb = fixture("mb");
     let start = changed(
@@ -69,6 +100,14 @@ fn eis_ceiling() {
     );
     assert_eq!(warnings(&as_vmp3(&start)), ["EIS-FREQ-MAX"], "VMP3 MB PEIS initial frequency");
     assert!(warnings(&start).is_empty(), "VMP-300 MB PEIS initial frequency");
+    let fast = changed(
+        &changed(&mb, "ctrl2_val", &["3.600", "100.000"], &["3.600", "7.500"]),
+        "ctrl2_val_unit",
+        &["V", "kHz"],
+        &["V", "MHz"],
+    );
+    assert_eq!(warnings(&fast), ["EIS-FREQ-MAX"], "VMP-300 MB PEIS 7.5 MHz in 11.62");
+    assert!(warnings(&saved_by("11.72.4", &fast)).is_empty(), "VMP-300 MB PEIS 7.5 MHz in 11.72");
     let stop = changed(
         &changed(&mb, "ctrl3_val", &["0.020", "1.000"], &["0.020", "2.000"]),
         "ctrl3_val_unit",

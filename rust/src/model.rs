@@ -101,9 +101,9 @@ impl Default for Document {
     }
 }
 
-/// EC-Lab releases whose saving was checked against native round-trips: 11.62.9 and 11.72.4
-/// saved the same rows and kept or corrected the same mutated cells.
-pub const NATIVE_RELEASES: [(usize, usize); 2] = [(11, 62), (11, 72)];
+/// EC-Lab releases whose saving was checked against native round-trips: 11.50, 11.62.9 and 11.72.4
+/// kept or corrected the same mutated cells (11.50 in its own row layout).
+pub const NATIVE_RELEASES: [(usize, usize); 3] = [(11, 50), (11, 62), (11, 72)];
 
 /// Whether a release pair is one of the listed `(major, minor)` releases.
 pub fn release_in(release: &(Nat, Nat), list: &[(usize, usize)]) -> bool {

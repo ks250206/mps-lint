@@ -6,7 +6,9 @@ stderr and exit code must be identical. The inputs are:
 
   repo      every .mps file in the repository, with each flag combination
   mutants   every mutant of dataset/catalog/*.jsonl (written by dataset/mutants.py materialize),
-            as saved and in VMP3, unversioned (with and without --assume-ec-lab) and BT-Lab variants
+            as saved, with the other device (VMP-300 and VMP3 swapped), unversioned (alone and
+            with --assume-ec-lab=11.50 and 11.72) and as BT-Lab
+  labels    every labeled mutant of dataset/labels/*.jsonl, with the same variants
   cli       flag variants, bad flags, missing files and other unreadable paths
   edge      hand-made files: empty, invalid UTF-8, missing header, damaged tables, odd numbers
   fuzz      seeded random edits of the repository files (--fuzz N, 0 to skip)
@@ -20,6 +22,7 @@ import collections
 import concurrent.futures
 import functools
 import difflib
+import json
 import os
 import random
 import re
@@ -79,16 +82,18 @@ def repo_files():
     return [p.relative_to(ROOT) for p in found]
 
 
-def materialize_mutants(work):
+def materialize_mutants(work, source):
+    """Mutant files of every dataset/<source>/*.jsonl, one folder per list."""
     folders = []
-    for catalog in sorted((ROOT / "dataset" / "catalog").glob("*.jsonl")):
-        out = work / "mutants" / catalog.stem
+    for catalog in sorted((ROOT / "dataset" / source).glob("*.jsonl")):
+        out = work / source / catalog.stem
         out.parent.mkdir(parents=True, exist_ok=True)
         cmd = [sys.executable, "dataset/mutants.py", "materialize", str(catalog.relative_to(ROOT)), str(out)]
         run = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
         if run.returncode != 0:
             sys.exit(f"materialize failed for {catalog}: {run.stderr.strip()}")
-        expected = sum(1 for line in catalog.read_text(encoding="utf-8").splitlines() if line.strip())
+        ids = {json.loads(line)["id"] for line in catalog.read_text(encoding="utf-8").splitlines() if line.strip()}
+        expected = len(ids)
         written = sorted(out.glob("*.mps"))
         if len(written) != expected:
             sys.exit(f"{catalog}: expected {expected} mutants, materialize wrote {len(written)}")
@@ -102,6 +107,12 @@ def variant(src, folder, edit):
     dst = folder / src.name
     dst.write_bytes(edit(src.read_bytes()))
     return dst
+
+
+def other_device(data):
+    """The same file as the other profiled device saved it."""
+    vmp300, vmp3 = b"Device : VMP-300", b"Device : VMP3"
+    return data.replace(vmp300, b"\0").replace(vmp3, vmp300).replace(b"\0", vmp3)
 
 
 def without_version(data):
@@ -129,6 +140,12 @@ def edge_files():
     v1162 = [b"EC-LAB for windows v11.62 (software)", b""]
     v1150 = [b"EC-LAB for windows v11.50 (software)", b""]
     vmp3 = [b"Device : VMP3", b""]
+    vmp300_eis = [row("Ns", ["0", "1", "2", "3"]), row("Mode", ["Single sine"] * 4),
+                  row("fi", ["7.000", "7.0000001", "7000.001", "7000000000000000000000e-15"]),
+                  row("unit fi", ["MHz", "MHz", "kHz", "MHz"]),
+                  row("ff", ["7e6", "0,0070001", "70", "6999999.99999999999999999"]),
+                  row("unit ff", ["Hz", "GHz", "MHz", "Hz"]),
+                  row("Va (mV)", ["10"] * 4), row("nc cycles", ["0"] * 4), row("goto Ns'", ["0"] * 4)]
     gcpl_rows = [row("Ns", ["0", "1"]), row("Set I/C", ["I", "I"]), row("Is", ["0", "1"]),
                  row("t1 (h:m:s)", ["0:00:00", "0:00:01"]), row("tM (h:m:s)", ["0:00:00", "0"]),
                  row("dt1 (s)", ["1.0", "0"]), row("EM (V)", ["4.1", "x"]), row("EL (V)", ["pass", "PASS"]),
@@ -201,6 +218,13 @@ def edge_files():
                                    row("ff", ["-1", "0", "1e-1_0"]), row("unit ff", ["μHz", "nHz", "V"]),
                                    row("Va (mV)", ["abc", "", "x"]), row("nc cycles", ["0", "2", "x"]),
                                    row("goto Ns'", ["0", "2", "0"])], extra=v1162 + vmp3),
+        # Unversioned, so that each --assume-ec-lab flag set picks its own VMP-300 ceiling.
+        "eis-vmp300.mps": synthetic("Potentio Electrochemical Impedance Spectroscopy", vmp300_eis,
+                                    extra=[b"Device : VMP-300", b""]),
+        "eis-vmp300-1150.mps": synthetic("Potentio Electrochemical Impedance Spectroscopy", vmp300_eis,
+                                         extra=v1150 + [b"Device : VMP-300", b""]),
+        "eis-vmp300-1172.mps": synthetic("Potentio Electrochemical Impedance Spectroscopy", vmp300_eis,
+                                         extra=[b"EC-LAB for windows v11.72.4 (software)", b"Device : VMP-300"]),
         "bcd.mps": synthetic("Battery Capacity Determination",
                              [row("Ns", ["0", "1", "2"]), row("Set I/C", ["I", "C / N", "x"]),
                               row("Is1", ["+0", "1", ""]), row("unit Is1", ["V", "", ""]),
@@ -337,25 +361,27 @@ def collect_cases(work, fuzz, seed):
             add("repo", [*flags, path])
     add("repo", ["--summary", *seeds])
 
-    for stem, mutants in materialize_mutants(work):
-        variants = {
-            "vmp3": lambda d: d.replace(b"Device : VMP-300", b"Device : VMP3"),
-            "unversioned": without_version,
-            "btlab": lambda d: d.replace(b"EC-LAB SETTING FILE", b"BT-LAB SETTING FILE", 1),
-        }
-        for path in mutants:
-            add("mutants", ["--", path])
-            add("mutants", ["--summary", "--strict", path])
-            for name, edit in variants.items():
-                copy = variant(path, work / "variants" / stem / name, edit)
-                if name == "unversioned":
-                    add("mutants", [copy])
-                    add("mutants", ["--assume-ec-lab=11.50", copy])
-                else:
-                    add("mutants", [copy])
-        # Many files per call, as dataset/mutants.py lints them.
-        for start in range(0, len(mutants), 300):
-            add("mutants", ["--", *mutants[start:start + 300]])
+    variants = {
+        "device": other_device,
+        "unversioned": without_version,
+        "btlab": lambda d: d.replace(b"EC-LAB SETTING FILE", b"BT-LAB SETTING FILE", 1),
+    }
+    for group, source in (("mutants", "catalog"), ("labels", "labels")):
+        for stem, mutants in materialize_mutants(work, source):
+            for path in mutants:
+                add(group, ["--", path])
+                add(group, ["--summary", "--strict", path])
+                for name, edit in variants.items():
+                    copy = variant(path, work / "variants" / source / stem / name, edit)
+                    if name == "unversioned":
+                        add(group, [copy])
+                        add(group, ["--assume-ec-lab=11.50", copy])
+                        add(group, ["--assume-ec-lab=11.72", copy])
+                    else:
+                        add(group, [copy])
+            # Many files per call, as dataset/mutants.py lints them.
+            for start in range(0, len(mutants), 300):
+                add(group, ["--", *mutants[start:start + 300]])
 
     edge = work / "edge"
     edge.mkdir()

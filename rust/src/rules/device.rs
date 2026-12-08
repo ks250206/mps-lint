@@ -1,32 +1,35 @@
 //! Port of `MpsLint/Rules/Device.lean`.
 
 use super::fields::{Checks, line_of, warn};
-use crate::model::Technique;
-use crate::text::{decimal_sign, to_nat};
+use crate::model::{Technique, release_in};
+use crate::text::{Nat, decimal_sign, to_nat};
 
-/// Hardware limits of a device, as EC-Lab 11.72.4 applied them to a virtual instrument of that
-/// model on import. EC-Lab replaced each value beyond a limit and kept the settings.
+/// Hardware limits of a device, as EC-Lab 11.50, 11.62.9 and 11.72.4 applied them to a virtual
+/// instrument of that model on import. EC-Lab replaced each value beyond a limit and kept the settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DeviceProfile {
     pub name: &'static str,
-    /// Highest EIS frequency as a power of ten in Hz, with its label.
-    pub eis_ceiling: Option<(i128, &'static str)>,
+    /// Highest EIS frequency as digits × 10^exponent Hz, with its label.
+    pub eis_ceiling: Option<(u64, i128, &'static str)>,
     pub max_bandwidth: usize,
     /// I Range choices the device lacks; EC-Lab replaced them with 10 mA.
     pub missing_ranges: &'static [&'static str],
 }
 
-/// Profiles keyed by the header's `Device :` value. The VMP-300 kept fi = 10 MHz.
-pub fn device_profile(device: Option<&str>) -> Option<DeviceProfile> {
+/// Profiles keyed by the header's `Device :` value and the release that wrote the file. The VMP-300
+/// capped fi at 7 MHz in 11.50 and 11.62.9 and kept 10 MHz in 11.72.4.
+pub fn device_profile(device: Option<&str>, release: Option<&(Nat, Nat)>) -> Option<DeviceProfile> {
     match device {
         Some("VMP3") => Some(DeviceProfile {
             name: "VMP3",
-            eis_ceiling: Some((6, "1 MHz")),
+            eis_ceiling: Some((1, 6, "1 MHz")),
             max_bandwidth: 7,
             missing_ranges: &["100 nA", "10 nA"],
         }),
         Some("VMP-300") => {
-            Some(DeviceProfile { name: "VMP-300", eis_ceiling: None, max_bandwidth: 9, missing_ranges: &[] })
+            let capped = release.is_some_and(|r| release_in(r, &[(11, 50), (11, 62)]));
+            let eis_ceiling = if capped { Some((7, 6, "7 MHz")) } else { None };
+            Some(DeviceProfile { name: "VMP-300", eis_ceiling, max_bandwidth: 9, missing_ranges: &[] })
         }
         _ => None,
     }
@@ -75,17 +78,22 @@ fn decimal_digits(s: &str) -> Option<(String, i128)> {
     Some((digits, exponent - fraction.len() as i128))
 }
 
-/// Whether a positive frequency exceeds 10^limit Hz, compared exactly; none if unreadable.
-pub fn frequency_above(value: &str, unit: &str, limit: i128) -> Option<bool> {
+/// Whether a positive frequency exceeds `digits × 10^exponent` Hz, compared exactly; none if unreadable.
+pub fn frequency_above(value: &str, unit: &str, limit: (u64, i128)) -> Option<bool> {
     let scale = unit_exponent(unit)?;
     let (digits, last) = decimal_digits(value)?;
-    let lead = digits.len() as i128 - 1 + last + scale; // power of ten of the leading digit
-    if lead != limit {
-        return Some(lead > limit);
+    let (mantissa, exponent) = limit;
+    let ceiling = mantissa.to_string();
+    // Powers of ten of the leading digits.
+    let lead = digits.len() as i128 - 1 + last + scale;
+    let ceiling_lead = ceiling.len() as i128 - 1 + exponent;
+    if lead != ceiling_lead {
+        return Some(lead > ceiling_lead);
     }
-    // Same power of ten: only 1 followed by zeros equals the limit.
-    let d = digits.as_bytes();
-    Some(d.first() != Some(&b'1') || d.iter().skip(1).any(|&b| b != b'0'))
+    // Same power of ten: compare the digits, padded with zeros to the same length.
+    let width = digits.len().max(ceiling.len());
+    let pad = |s: &str| format!("{s:0<width$}");
+    Some(pad(&ceiling) < pad(&digits))
 }
 
 /// Warn when an EIS frequency exceeds the device's ceiling.
@@ -98,10 +106,10 @@ pub fn check_eis_ceiling(
     col: usize,
 ) {
     let Some(device) = device else { return };
-    let Some((exponent, label)) = device.eis_ceiling else { return };
+    let Some((mantissa, exponent, label)) = device.eis_ceiling else { return };
     let Some(value) = t.cell(key, col) else { return };
     let Some(unit) = t.cell(unit_key, col) else { return };
-    if frequency_above(value, unit, exponent) == Some(true) {
+    if frequency_above(value, unit, (mantissa, exponent)) == Some(true) {
         warn(
             c,
             line_of(t, key),
@@ -154,14 +162,25 @@ mod tests {
 
     #[test]
     fn exact_frequency_comparison() {
-        assert_eq!(frequency_above("1.000", "MHz", 6), Some(false));
-        assert_eq!(frequency_above("1e6", "Hz", 6), Some(false));
-        assert_eq!(frequency_above("1.0000001", "MHz", 6), Some(true));
-        assert_eq!(frequency_above("0,001", "GHz", 6), Some(false));
-        assert_eq!(frequency_above("1e+7", "Hz", 6), Some(true));
-        assert_eq!(frequency_above("1e99999999999999999999999999999999999", "Hz", 6), Some(true));
-        assert_eq!(frequency_above("1e-99999999999999999999999999999999999", "GHz", 6), Some(false));
-        assert_eq!(frequency_above("abc", "MHz", 6), None);
-        assert_eq!(frequency_above("1", "V", 6), None);
+        let one_mhz = (1, 6);
+        assert_eq!(frequency_above("1.000", "MHz", one_mhz), Some(false));
+        assert_eq!(frequency_above("1e6", "Hz", one_mhz), Some(false));
+        assert_eq!(frequency_above("1.0000001", "MHz", one_mhz), Some(true));
+        assert_eq!(frequency_above("0,001", "GHz", one_mhz), Some(false));
+        assert_eq!(frequency_above("1e+7", "Hz", one_mhz), Some(true));
+        assert_eq!(frequency_above("1e99999999999999999999999999999999999", "Hz", one_mhz), Some(true));
+        assert_eq!(frequency_above("1e-99999999999999999999999999999999999", "GHz", one_mhz), Some(false));
+        assert_eq!(frequency_above("abc", "MHz", one_mhz), None);
+        assert_eq!(frequency_above("1", "V", one_mhz), None);
+        let seven_mhz = (7, 6);
+        assert_eq!(frequency_above("7.000", "MHz", seven_mhz), Some(false));
+        assert_eq!(frequency_above("6.9999999", "MHz", seven_mhz), Some(false));
+        assert_eq!(frequency_above("0,007", "GHz", seven_mhz), Some(false));
+        assert_eq!(frequency_above("7.0000001", "MHz", seven_mhz), Some(true));
+        assert_eq!(frequency_above("7001", "kHz", seven_mhz), Some(true));
+        assert_eq!(frequency_above("8e6", "Hz", seven_mhz), Some(true));
+        assert_eq!(frequency_above("70", "MHz", seven_mhz), Some(true));
+        assert_eq!(frequency_above("9.9", "MHz", (10, 6)), Some(false));
+        assert_eq!(frequency_above("10.5", "MHz", (10, 6)), Some(true));
     }
 }

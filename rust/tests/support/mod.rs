@@ -61,8 +61,13 @@ pub fn changed(base: &str, key: &str, before: &[&str], after: &[&str]) -> String
     base.replace(&row(key, before), &row(key, after))
 }
 
+/// A file under the repository's `dataset` folder.
+pub fn dataset_path(folder: &str, name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("dataset").join(folder).join(name)
+}
+
 pub fn fixture_path(stem: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("dataset").join("vmp300").join(format!("{stem}.mps"))
+    dataset_path("vmp300", &format!("{stem}.mps"))
 }
 
 pub fn fixture(stem: &str) -> String {
