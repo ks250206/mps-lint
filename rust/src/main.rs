@@ -123,41 +123,38 @@ fn classify(code: i32) -> Option<(ErrorKind, &'static str)> {
     })
 }
 
-/// The errno a C runtime reports for an OS error code. Elsewhere `std` gives the errno itself.
+/// The errno of an OS error. On Unix `std` reports the errno itself.
 #[cfg(not(windows))]
-fn errno_of(code: i32) -> i32 {
-    code
+fn os_errno(err: &io::Error) -> Option<i32> {
+    err.raw_os_error()
 }
 
-/// The errno a C runtime reports for an OS error code. On Windows `std` gives the Windows error code,
-/// which the Microsoft C runtime maps to an errno (`_dosmaperr`): opening a directory, for example, gives
-/// ERROR_ACCESS_DENIED and so EACCES.
+/// The errno of an OS error. On Windows `std` reports Windows error codes, which are not errno values
+/// (ERROR_ACCESS_DENIED is 5, EIO's number), so classify by kind and leave the rest to the OS's own message.
 #[cfg(windows)]
-fn errno_of(code: i32) -> i32 {
-    match code {
-        2 | 3 | 15 | 18 | 53 | 67 | 161 | 206 => 2,                    // ENOENT
-        4 => 24,                                                       // EMFILE
-        5 | 16 | 19..=36 | 65 | 82 | 83 | 108 | 132 | 158 | 167 => 13, // EACCES
-        6 | 114 | 130 => 9,                                            // EBADF
-        7..=9 | 1816 => 12,                                            // ENOMEM
-        10 => 7,                                                       // E2BIG
-        11 | 188..=202 => 8,                                           // ENOEXEC
-        17 => 18,                                                      // EXDEV
-        80 | 183 => 17,                                                // EEXIST
-        89 | 164 | 215 => 11,                                          // EAGAIN
-        109 => 32,                                                     // EPIPE
-        112 => 28,                                                     // ENOSPC
-        128 | 129 => 10,                                               // ECHILD
-        145 => 41,                                                     // ENOTEMPTY
-        _ => 22,                                                       // EINVAL
+fn os_errno(err: &io::Error) -> Option<i32> {
+    match err.kind() {
+        io::ErrorKind::NotFound => Some(2),          // ENOENT
+        io::ErrorKind::PermissionDenied => Some(13), // EACCES
+        io::ErrorKind::NotADirectory => Some(20),    // ENOTDIR
+        io::ErrorKind::IsADirectory => Some(EISDIR),
+        _ => None,
     }
 }
 
+/// The errno Lean reports when reading a directory as a file.
+const EISDIR: i32 = 21;
+
 /// `IO.Error.toString` for an error the Lean runtime raised with or without a file name.
 fn io_error_text(err: &io::Error, file: Option<&str>) -> String {
+    let Some(code) = os_errno(err) else { return err.to_string() };
+    errno_text(code, file).unwrap_or_else(|| err.to_string())
+}
+
+/// `IO.Error.toString` for an errno, if the Lean runtime classifies it.
+fn errno_text(code: i32, file: Option<&str>) -> Option<String> {
     use ErrorKind::*;
-    let Some(code) = err.raw_os_error().map(errno_of) else { return err.to_string() };
-    let Some((kind, details)) = classify(code) else { return err.to_string() };
+    let (kind, details) = classify(code)?;
     let with_file = |gist: &str, details: Option<&str>| {
         let details = details.map_or(String::new(), |d| format!(", {d}"));
         match file {
@@ -169,7 +166,7 @@ fn io_error_text(err: &io::Error, file: Option<&str>) -> String {
         let details = details.map_or(String::new(), |d| format!(", {d}"));
         format!("{gist} (error code: {code}{details})")
     };
-    match kind {
+    Some(match kind {
         AlreadyExists => with_file("already exists", Some(details)),
         Interrupted => with_file("interrupted system call", Some(details)),
         InvalidArgument => with_file("invalid argument", Some(details)),
@@ -183,12 +180,17 @@ fn io_error_text(err: &io::Error, file: Option<&str>) -> String {
         UnsupportedOperation => other("unsupported operation", Some(details)),
         TimeExpired => other("time expired", Some(details)),
         Other => other(details, None),
-    }
+    })
 }
 
 /// `IO.FS.readBinFile`: metadata and open errors name the file, read errors do not.
 fn read_bin_file(path: &str) -> Result<Vec<u8>, String> {
-    let size = fs::metadata(path).map_err(|e| io_error_text(&e, Some(path)))?.len();
+    let metadata = fs::metadata(path).map_err(|e| io_error_text(&e, Some(path)))?;
+    // Unix opens a directory and fails to read it (EISDIR); Windows refuses to open it. Report it the same way.
+    if cfg!(windows) && metadata.is_dir() {
+        return Err(errno_text(EISDIR, None).expect("EISDIR is classified"));
+    }
+    let size = metadata.len();
     let mut file = File::open(path).map_err(|e| io_error_text(&e, Some(path)))?;
     let mut bytes = Vec::with_capacity(usize::try_from(size).unwrap_or(0));
     file.read_to_end(&mut bytes).map_err(|e| io_error_text(&e, None))?;

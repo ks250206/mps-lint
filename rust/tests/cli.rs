@@ -37,23 +37,23 @@ fn usage_and_bad_arguments() {
 
 #[test]
 fn unreadable_files() {
-    let out = mps_lint(&["--", "missing.mps", "--summary"]);
+    // A missing folder is ERROR_PATH_NOT_FOUND on Windows and ENOENT elsewhere; both read the same.
+    let out = mps_lint(&["--", "missing.mps", "--summary", "missing-folder/x.mps"]);
     assert_eq!(out.status.code(), Some(2));
     assert_eq!(
         text(&out.stderr),
         "missing.mps: no such file or directory (error code: 2)\n  file: missing.mps\n\
-         --summary: no such file or directory (error code: 2)\n  file: --summary\n"
+         --summary: no such file or directory (error code: 2)\n  file: --summary\n\
+         missing-folder/x.mps: no such file or directory (error code: 2)\n  file: missing-folder/x.mps\n"
     );
+    // Unix opens a directory and fails to read it; Windows refuses to open it. Both report the same line.
     let dir = env!("CARGO_MANIFEST_DIR");
     let out = mps_lint(&[dir]);
     assert_eq!(out.status.code(), Some(2));
-    // Windows refuses to open a directory as a file, and its C runtime reports EACCES.
-    let expected = if cfg!(windows) {
-        format!("{dir}: permission denied (error code: 13)\n  file: {dir}\n")
-    } else {
+    assert_eq!(
+        text(&out.stderr),
         format!("{dir}: inappropriate type (error code: 21, illegal operation on a directory)\n")
-    };
-    assert_eq!(text(&out.stderr), expected);
+    );
 }
 
 #[test]
