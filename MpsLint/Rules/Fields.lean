@@ -44,6 +44,25 @@ def decimalSign? (s : String) : Option Int := do
   guard (!digits.isEmpty && digits.toList.all Char.isDigit)
   return if digits.toList.all (· == '0') then 0 else if s.startsWith "-" then -1 else 1
 
+/-- Significant digits after the decimal point of a plain decimal, ignoring trailing zeros: 4 for `0.0785`, 3 for `0.1570`.
+    None for other notations. -/
+def fractionDigits? (s : String) : Option Nat := do
+  guard (decimalSign? s).isSome
+  guard (!(s.toLower.contains 'e'))
+  match (s.replace "," ".").splitOn "." with
+  | [_] => some 0
+  | [_, frac] => some (frac.toList.reverse.dropWhile (· == '0')).length
+  | _ => none
+
+/-- EC-Lab 11.50 saved MB control, limit and record values and GCPL `Is` with three decimals:
+    0.0785 became 0.079 and 3.6125 became 3.612, while 78.5 uA kept its value. -/
+def checkThreeDecimals (release : String) (t : Technique) (key : String) (col : Nat) : Checks Unit := do
+  let some row := t.row? key | return
+  let some value := row.cells[col]? | return
+  if (fractionDigits? value).any (· > 3) then
+    warn row.line "DECIMALS"
+      s!"EC-Lab {release} saves {key} '{value}' at Ns {col} with three decimals and rounds the rest; write it in a smaller unit"
+
 def numberCell (t : Technique) (key : String) (col : Nat)
     (positive : Bool := false) : Checks Unit := do
   if let some value ← requiredCell t key col then
@@ -59,6 +78,23 @@ def quantity (t : Technique) (key unit : String) (col : Nat)
 
 def isCurrentUnit (s : String) : Bool :=
   ["A", "mA", "µA", "μA", "uA", "nA", "pA", "fA"].contains s
+
+/-- References EC-Lab 11.72.4 kept for a potential. It saved an unknown one (for example `Li`) as Eoc. -/
+def potentialReferences : List String := ["Ref", "Eoc", "Ectrl", "Emeas"]
+
+/-- References EC-Lab 11.72.4 kept for a current. It saved an unknown one (for example `Ref`) as <None>. -/
+def currentReferences : List String := ["<None>", "Ictrl"]
+
+/-- Warn when a reference cell holds a name EC-Lab replaces. -/
+def checkReference (release : String) (line : Nat) (place value : String) (choices : List String) :
+    Checks Unit := do
+  if value.isEmpty || choices.contains value then return
+  if (potentialReferences ++ currentReferences).contains value then
+    warn line "VS-REFERENCE"
+      s!"'{value}' at {place} is not a reference EC-Lab {release} keeps here ({String.intercalate ", " choices})"
+  else
+    warn line "VS-REFERENCE"
+      s!"EC-Lab {release} does not know reference '{value}' at {place} and replaces it (Eoc for a potential, <None> for a current); use {String.intercalate ", " choices}"
 
 def requiredUnit (t : Technique) (key : String) (col : Nat)
     (code : String) (accept : String → Bool) : Checks Unit := do

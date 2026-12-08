@@ -5,6 +5,7 @@ import MpsLint.Rules.EcLabLayout
 import MpsLint.Rules.Linked
 import MpsLint.Rules.ModularControl
 import MpsLint.Rules.ModuloBat
+import MpsLint.Rules.NativeRows
 import MpsLint.Rules.Standard
 
 namespace MpsLint
@@ -15,6 +16,9 @@ private def checkTechnique (t : Technique) (previous : Array Nat) (doc : Documen
   checkSequenceTable t
   checkEcLabLayout t doc.ecLabRelease doc.software
   let native := doc.nativeRelease?
+  if let some release := native then
+    checkNativeRows t release
+    checkTechniqueReferences t release
   let limit := deviceProfile? doc.device doc.ecLabRelease
   checkDeviceRows limit t
   let size := t.sequenceCount?.getD 1
