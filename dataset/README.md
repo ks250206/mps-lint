@@ -70,7 +70,7 @@ python3 dataset/mutation_pilot.py score .lake/build/bin/mps-lint --criterion pre
 
 | ファイル | 内容 |
 | --- | --- |
-| [catalog/vmp300-linked.jsonl](catalog/vmp300-linked.jsonl) | 568セルに対する2660変異。各変異に、作成時の linter の判定（エラー・警告・通過）を保存する。この判定は抽出の層の定義なので、ラベルを付け始めた後は作り直さない |
+| [catalog/vmp300-linked.jsonl](catalog/vmp300-linked.jsonl) | 568セルに対する2660変異。各変異に、作成時の linter の判定（エラー・警告・通過）と元ファイルの SHA-256 を保存する。この判定は抽出の層の定義なので、ラベルを付け始めた後は作り直さない |
 | [labels/ec-lab-11.62.9-vmp300.jsonl](labels/ec-lab-11.62.9-vmp300.jsonl) | EC-Lab の観測結果。上の9例（`split: dev`）と、層別抽出した12例（batch1） |
 | [ec_lab_native.py](ec_lab_native.py) | Windows で EC-Lab に変異を読み込ませ、確定の成否と再保存ファイルを集める |
 
@@ -97,10 +97,12 @@ linter の判定はエラー・警告・通過の3値です。`COVERAGE-*` の�
 ```sh
 lake build
 # 未ラベルの変異を層別に抽出する（層は凍結した判定 × 手法番号）
-python3 dataset/mutants.py sample dataset/catalog/vmp300-linked.jsonl batch.jsonl -n 60 \
+python3 dataset/mutants.py sample dataset/catalog/vmp300-linked.jsonl batch.jsonl -n 60 --split holdout \
   --labels dataset/labels/ec-lab-11.62.9-vmp300.jsonl
 python3 dataset/mutants.py materialize batch.jsonl mutants/
 ```
+
+`sample` は各層に最低1件を割り当て、残りを層の大きさに比例して配分し、層の中では単純無作為に引きます。`--split` を付けると、その分割の変異だけから引きます。`materialize` と `record` は、目録に保存した SHA-256 と手元の元ファイルを照合し、違えば止まります。
 
 `mutants/` を Windows にコピーし、EC-Lab を OLE-COM モードで起動した状態で、`comtypes` を入れた Python から実行します。`--channel` は EC-Lab の画面に表示されるチャンネル番号です。
 
@@ -136,11 +138,11 @@ python3 dataset/mutants.py score dataset/labels/ec-lab-11.62.9-vmp300.jsonl \
 python3 -m unittest discover dataset
 ```
 
-`score` は、ラベル付きの変異を現在の linter で検査し直します。holdout と dev それぞれについて、linter（3値）× EC-Lab（4値）の表と、基準ごとの TP・FP・FN・TN、適合率・再現率・特異度（Wilson 95% 区間）を表示します。holdout では、抽出した層の母数で重み付けした目録全体の推定値も、層内ブートストラップの 95% 区間付きで示します。ラベルのない層は推定の対象外となり、その割合も表示します。dev の不一致は一覧にして終了コード `1` を返します。holdout の個別事例は、規則づくりに使わないよう `--show-holdout` を付けたときだけ表示します。元ファイルが変わった場合は、ラベル時の SHA-256 と一致しないため採点を止めます。
+`score` は、ラベル付きの変異を現在の linter で検査し直します。holdout と dev それぞれについて、linter（3値）× EC-Lab（4値）の表と、基準ごとの TP・FP・FN・TN、適合率・再現率・特異度（Wilson 95% 区間）を表示します。holdout では目録全体の推定値も、層内ブートストラップの 95% 区間付きで示します。`sample` が引いた変異は、それぞれ層の母数 N_s を抽出数 n_s で割った件数を代表します。それ以外の方法で選んだラベルは自分自身だけを表し、その分を N_s から除きます。無作為抽出のない層は推定の対象外となり、推定が覆う割合も表示します。dev の不一致は一覧にして終了コード `1` を返します。holdout の個別事例は、規則づくりに使わないよう `--show-holdout` を付けたときだけ表示します。元ファイルが目録の作成時から変わった場合は、SHA-256 が一致しないため採点を止めます。
 
 ### batch1（2026年12月8日）
 
-目録から未ラベルの変異を12件、層別に抽出しました（`sample -n 12 --seed 1`）。仮想 VMP-300 のチャンネル12で `ec_lab_native.py` を使って確認しています。12件とも確定され、拒否はありませんでした。10件が dev、2件が holdout です。dev の10件の内訳は次のとおりです。
+目録から未ラベルの変異を12件、層別に抽出しました（`sample -n 12 --seed 1`）。仮想 VMP-300 のチャンネル12で `ec_lab_native.py` を使って確認しています。12件とも確定され、拒否はありませんでした。10件が dev、2件が holdout です。batch1 は層内で演算子を交互に選ぶ旧方式で抽出したため、無作為抽出には当たりません。目録全体の推定では、各ラベルは自分自身だけを表します。dev の10件の内訳は次のとおりです。
 
 - 5件は値を保持しました。`µA` への単位変更3件は `uA` として保存され、Modular Galvano の `0:60:00.000` は `1:00:0.0000` として保存されました。
 - 5件は値が変わりました（`corrected`）。Modular Galvano と Modulo Bat の `Bandwidth` を変えた2件では、`ERROR : All bandwidth values must be the same !` という確認が出て、OLECOM モードの自動応答で元の値に戻りました。残る3件は空欄または `abc` を入れた変異で、既定値か元の値に置き換わりました。

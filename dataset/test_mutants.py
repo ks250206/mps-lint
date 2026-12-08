@@ -84,6 +84,24 @@ class SamplingTests(unittest.TestCase):
         self.assertEqual(sum(mutants.allocate(sizes, 500).values()), 111)
         self.assertEqual(sum(mutants.allocate(sizes, 2).values()), 2)
 
+    def test_sample_draws_within_strata(self):
+        import tempfile
+
+        records = [{"id": f"{i:012x}", "verdict": "pass" if i % 4 else "error", "technique": 1 + i % 2,
+                    "op": "text" if i % 3 else "empty"} for i in range(400)]
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            mutants.write_jsonl(tmp / "catalog.jsonl", records)
+            mutants.write_jsonl(tmp / "labels.jsonl", records[:5])
+            mutants.sample(tmp / "catalog.jsonl", [tmp / "labels.jsonl"], 30, 7, tmp / "batch.jsonl", "holdout")
+            batch = mutants.read_jsonl(tmp / "batch.jsonl")
+        self.assertEqual(len(batch), 30)
+        self.assertTrue(all(r["sampling"] == mutants.SAMPLING and mutants.split_of(r) == "holdout" for r in batch))
+        self.assertFalse({r["id"] for r in batch} & {r["id"] for r in records[:5]})
+        pool = [r for r in records[5:] if mutants.split_of(r) == "holdout"]
+        sizes = {s: sum(mutants.stratum(r) == s for r in pool) for s in {mutants.stratum(r) for r in pool}}
+        self.assertEqual({s: sum(r["stratum"] == s for r in batch) for s in sizes}, mutants.allocate(sizes, 30))
+
 
 class ScoringTests(unittest.TestCase):
     def test_outcomes_by_criterion(self):
@@ -94,17 +112,25 @@ class ScoringTests(unittest.TestCase):
         self.assertEqual(mutants.outcome("rejected", "pass", "accept"), "FN")
 
     def test_weighted_estimate(self):
-        population = {"pass|1": 100, "error|1": 10}
+        population = {"pass|1": 100, "error|1": 10, "pass|2": 50}
+        drawn = mutants.SAMPLING
         rows = [
-            {"stratum": "pass|1", "native": "rejected", "lint": "pass"},
-            {"stratum": "pass|1", "native": "preserved", "lint": "pass"},
-            {"stratum": "error|1", "native": "rejected", "lint": "error"},
+            {"stratum": "pass|1", "native": "rejected", "lint": "pass", "sampling": drawn},
+            {"stratum": "pass|1", "native": "preserved", "lint": "pass", "sampling": drawn},
+            {"stratum": "error|1", "native": "rejected", "lint": "error", "sampling": drawn},
         ]
         totals = mutants.weighted(rows, population, "accept")
         self.assertEqual((totals["FN"], totals["TN"], totals["TP"]), (50, 50, 10))
         self.assertAlmostEqual(mutants.ratio(totals, "recall"), 10 / 60)
+        self.assertEqual(mutants.covered(rows, population), 110)
         low, high = mutants.bootstrap(rows, population, "accept", "recall", 200)
         self.assertLessEqual(low, high)
+        # Labels chosen otherwise count once and leave the rest of their stratum to the draws.
+        rows += [{"stratum": "pass|1", "native": "rejected", "lint": "error"},
+                 {"stratum": "pass|2", "native": "preserved", "lint": "pass"}]
+        totals = mutants.weighted(rows, population, "accept")
+        self.assertEqual((totals["FN"], totals["TN"], totals["TP"]), (49.5, 50.5, 11))
+        self.assertEqual(mutants.covered(rows, population), 111)
 
     def test_wilson(self):
         low, high = mutants.wilson(0, 10)
@@ -120,7 +146,8 @@ class IngestTests(unittest.TestCase):
 
         lines, cells = mutants.read_seed(SEED)
         cell = next(c for c in cells if c.key == "lim1_value_unit" and c.column == 1)
-        record = {"id": "", "seed": mutants.relative(SEED), "technique": cell.technique, "name": cell.name,
+        record = {"id": "", "seed": mutants.relative(SEED), "seed_sha256": mutants.seed_digest(mutants.relative(SEED)),
+                  "technique": cell.technique, "name": cell.name,
                   "row": cell.row, "key": cell.key, "column": cell.column, "old": cell.value, "op": "unit-same"}
         batch = [dict(record, id="a" * 12, new="mA"), dict(record, id="b" * 12, new="abc"),
                  dict(record, id="c" * 12, new="uA")]
@@ -147,6 +174,14 @@ class IngestTests(unittest.TestCase):
                          [("a", "corrected", "s"), ("b", "rejected", None)])
         self.assertEqual(labels[0]["messages"], ["Force it and continue ?"])
         self.assertEqual(labels[1]["messages"], ["Time limit cannot be negative or null !"])
+        self.assertEqual(labels[0]["seed_sha256"], record["seed_sha256"])
+
+    def test_changed_seed_is_refused(self):
+        record = {"id": "d" * 12, "seed": mutants.relative(SEED), "seed_sha256": "0" * 64}
+        with self.assertRaisesRegex(ValueError, "changed since"):
+            mutants.check_seed(record)
+        with self.assertRaisesRegex(ValueError, "no seed_sha256"):
+            mutants.check_seed({"id": "e" * 12, "seed": mutants.relative(SEED)})
 
 
 if __name__ == "__main__":

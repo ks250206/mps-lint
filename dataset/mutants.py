@@ -24,6 +24,8 @@ ROOT = Path(__file__).resolve().parent.parent
 FIELD = 20
 HOLDOUT_PERCENT = 30
 VERDICTS = ("error", "warning", "pass")
+# Marks a mutant drawn by `sample`: a simple random draw within its stratum.
+SAMPLING = "stratified-random"
 NATIVE = ("rejected", "corrected", "preserved", "inactive")
 SEQUENCE_TABLES = ("Modulo Bat", "Modular Galvano", "Modular Potentio")
 # Positives of each criterion: (native outcomes, linter verdicts).
@@ -226,6 +228,14 @@ def seed_digest(seed):
     return hashlib.sha256((ROOT / seed).read_bytes()).hexdigest()
 
 
+def check_seed(record):
+    """The seed on disk must be the file the mutant was cut from, as the catalog recorded it."""
+    if "seed_sha256" not in record:
+        raise ValueError(f"{record['id']}: no seed_sha256; draw it again from the catalog")
+    if record["seed_sha256"] != seed_digest(record["seed"]):
+        raise ValueError(f"{record['id']}: {record['seed']} changed since the mutant was cataloged")
+
+
 def catalog(seed_path, linter, out):
     seed = relative(seed_path)
     lines, cells = read_seed(seed_path)
@@ -236,6 +246,7 @@ def catalog(seed_path, linter, out):
     for cell in cells:
         siblings[cell.key].add(cell.value)
     records = []
+    digest = seed_digest(seed)
     for cell in cells:
         if cell.key == "Ns":
             continue
@@ -243,7 +254,7 @@ def catalog(seed_path, linter, out):
         for op, new in operators(cell.value, others):
             records.append({
                 "id": mutant_id(seed, cell.technique, cell.row, cell.column, new),
-                "seed": seed, "technique": cell.technique, "name": cell.name, "row": cell.row,
+                "seed": seed, "seed_sha256": digest, "technique": cell.technique, "name": cell.name, "row": cell.row,
                 "key": cell.key, "column": cell.column, "old": cell.value, "new": new, "op": op,
             })
     verdicts = lint_mutants(linter, records)
@@ -279,27 +290,19 @@ def allocate(sizes, n):
     return take
 
 
-def sample(catalog_path, label_paths, n, seed, out):
+def sample(catalog_path, label_paths, n, seed, out, split=None):
+    """Draw unlabeled mutants: at least one per stratum, the rest in proportion to stratum size,
+    and a simple random sample within each stratum, so N_s / n_s weights the estimate correctly."""
     labeled = {r["id"] for path in label_paths for r in read_jsonl(path)}
     groups = defaultdict(list)
     for record in read_jsonl(catalog_path):
-        if record["id"] not in labeled:
+        if record["id"] not in labeled and (split is None or split_of(record) == split):
             groups[stratum(record)].append(record)
     rng = random.Random(seed)
     chosen = []
     for s, k in sorted(allocate({s: len(g) for s, g in groups.items()}, n).items()):
-        by_op = defaultdict(list)
-        for record in sorted(groups[s], key=lambda r: r["id"]):
-            by_op[record["op"]].append(record)
-        for pool in by_op.values():
-            rng.shuffle(pool)
-        # Alternate operators so a small draw still mixes kinds of change.
-        order = sorted(by_op, key=lambda op: rng.random())
-        while k:
-            for op in order:
-                if k and by_op[op]:
-                    chosen.append(dict(by_op[op].pop(), stratum=s))
-                    k -= 1
+        pool = sorted(groups[s], key=lambda r: r["id"])
+        chosen += [dict(record, stratum=s, sampling=SAMPLING) for record in rng.sample(pool, k)]
     write_jsonl(out, chosen)
     print(f"sampled {len(chosen)} mutants from {len(groups)} strata into {out}")
 
@@ -309,6 +312,7 @@ def materialize(batch_path, folder):
     seeds = {}
     rows = ["id\ttechnique\tname\tkey\tcolumn\told\tnew"]
     for record in read_jsonl(batch_path):
+        check_seed(record)
         if record["seed"] not in seeds:
             seeds[record["seed"]] = read_seed(ROOT / record["seed"])
         lines, cells = seeds[record["seed"]]
@@ -324,10 +328,12 @@ def record_label(args):
         raise ValueError(f"{args.id} is not in {args.source}")
     if args.labels.exists() and any(r["id"] == args.id for r in read_jsonl(args.labels)):
         raise ValueError(f"{args.id} is already labeled in {args.labels}")
-    label = {k: source[k] for k in ("id", "seed", "technique", "name", "row", "key", "column", "old", "new", "op")}
-    label["seed_sha256"] = seed_digest(source["seed"])
-    if "stratum" in source:
-        label["stratum"] = source["stratum"]
+    check_seed(source)
+    label = {k: source[k] for k in ("id", "seed", "seed_sha256", "technique", "name", "row", "key", "column",
+                                    "old", "new", "op")}
+    for k in ("stratum", "sampling"):
+        if k in source:
+            label[k] = source[k]
     side_effects = []
     if args.outcome == "rejected":
         label["native"], label["saved"] = "rejected", None
@@ -404,12 +410,26 @@ def rates(counts):
 
 
 def weighted(rows, population, criterion):
-    """Horvitz-Thompson totals: each labeled mutant stands for N_s / n_s mutants of its stratum."""
-    sampled = Counter(r["stratum"] for r in rows)
+    """Horvitz-Thompson totals over the catalog.
+
+    A label from `sample` stands for (N_s - c_s) / n_s mutants of its stratum: n_s counts those
+    labels and c_s the stratum's labels chosen any other way. Labels chosen otherwise stand for
+    themselves; `sample` never draws a labeled mutant, so they lie outside the random draws."""
+    drawn = Counter(r["stratum"] for r in rows if r.get("sampling") == SAMPLING)
+    fixed = Counter(r["stratum"] for r in rows if r.get("sampling") != SAMPLING)
     totals = Counter()
     for r in rows:
-        totals[outcome(r["native"], r["lint"], criterion)] += population[r["stratum"]] / sampled[r["stratum"]]
+        s = r["stratum"]
+        weight = (population[s] - fixed[s]) / drawn[s] if r.get("sampling") == SAMPLING else 1
+        totals[outcome(r["native"], r["lint"], criterion)] += weight
     return totals
+
+
+def covered(rows, population):
+    """Held-out mutants the estimate speaks for: whole strata with random draws, else the labels."""
+    drawn = {r["stratum"] for r in rows if r.get("sampling") == SAMPLING}
+    fixed = Counter(r["stratum"] for r in rows if r.get("sampling") != SAMPLING)
+    return sum(population[s] for s in drawn) + sum(k for s, k in fixed.items() if s not in drawn)
 
 
 def ratio(totals, metric):
@@ -418,13 +438,13 @@ def ratio(totals, metric):
 
 
 def bootstrap(rows, population, criterion, metric, reps, seed=0):
-    groups = defaultdict(list)
+    groups, fixed = defaultdict(list), []
     for r in rows:
-        groups[r["stratum"]].append(r)
+        (groups[r["stratum"]] if r.get("sampling") == SAMPLING else fixed).append(r)
     rng = random.Random(seed)
     values = []
     for _ in range(reps):
-        draw = [rng.choice(g) for g in groups.values() for _ in g]
+        draw = fixed + [rng.choice(g) for g in groups.values() for _ in g]
         value = ratio(weighted(draw, population, criterion), metric)
         if value is not None:
             values.append(value)
@@ -446,8 +466,7 @@ def score(args):
     if repeated:
         raise ValueError(f"labeled more than once: {', '.join(repeated)}")
     for r in labels:
-        if r.get("seed_sha256") and r["seed_sha256"] != seed_digest(r["seed"]):
-            raise ValueError(f"{r['id']}: {r['seed']} changed since it was labeled")
+        check_seed(r)
     linted = lint_mutants(args.linter, labels)
     for r in labels:
         r["lint"], r["lint_codes"], r["at_row"] = linted[r["id"]]
@@ -474,10 +493,10 @@ def score(args):
             print(f"  diagnostic on the mutated row: {sum(r['at_row'] for r in positives)}/{len(positives)}")
         if split == "holdout" and population:
             design = [r for r in rows if r.get("stratum") in population]
-            covered = sum(population[s] for s in {r["stratum"] for r in design})
-            total = sum(population.values())
-            print(f"  catalog estimate from {len(design)} sampled labels; strata with labels hold "
-                  f"{covered}/{total} held-out mutants ({100 * covered / total:.0f}%)")
+            random_draws = sum(r.get("sampling") == SAMPLING for r in design)
+            share, total = covered(design, population), sum(population.values())
+            print(f"  catalog estimate from {random_draws} random draws and {len(design) - random_draws} other "
+                  f"labels; it covers {share}/{total} held-out mutants ({100 * share / total:.0f}%)")
             for criterion in CRITERIA:
                 totals = weighted(design, population, criterion)
                 shown = "  ".join(
@@ -512,6 +531,7 @@ def main():
     p.add_argument("-n", type=int, required=True)
     p.add_argument("--labels", type=Path, nargs="*", default=[])
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--split", choices=("dev", "holdout"), help="draw only from this split")
     p = modes.add_parser("materialize", help="write a batch's mutant files and manifest.tsv")
     p.add_argument("batch", type=Path)
     p.add_argument("folder", type=Path)
@@ -547,7 +567,7 @@ def main():
         if args.mode == "catalog":
             catalog(args.seed, args.linter.resolve(), args.out)
         elif args.mode == "sample":
-            sample(args.catalog, args.labels, args.n, args.seed, args.out)
+            sample(args.catalog, args.labels, args.n, args.seed, args.out, args.split)
         elif args.mode == "materialize":
             materialize(args.batch, args.folder)
         elif args.mode == "record":
