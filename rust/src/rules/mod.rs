@@ -7,5 +7,6 @@ pub mod fields;
 pub mod linked;
 pub mod modular_control;
 pub mod modulo_bat;
+pub mod native_rows;
 pub mod sequences;
 pub mod standard;

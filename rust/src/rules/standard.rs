@@ -2,12 +2,12 @@
 
 use super::device::{DeviceProfile, check_eis_ceiling};
 use super::fields::{
-    Checks, duration, is_current_unit, line_of, natural, number_cell, quantity, report, required_cell, required_unit,
-    uncovered, warn,
+    Checks, check_three_decimals, duration, is_current_unit, line_of, natural, number_cell, quantity, report,
+    required_cell, required_unit, uncovered, warn,
 };
 use super::sequences::sequence_target;
 use crate::model::{Row, Technique};
-use crate::text::{decimal_sign, duration_is_zero};
+use crate::text::{decimal_sign, duration_is_zero, to_nat};
 
 const PEIS: &str = "Potentio Electrochemical Impedance Spectroscopy";
 const GEIS: &str = "Galvano Electrochemical Impedance Spectroscopy";
@@ -69,25 +69,30 @@ fn check_bcd_directions(c: &mut Checks, t: &Technique, col: usize) {
     }
 }
 
-fn check_gcpl_rest_interval(c: &mut Checks, release: &str, t: &Technique, col: usize) {
-    let rest_only = t.cell("Set I/C", col) == Some("I")
-        && t.cell("Is", col).and_then(decimal_sign) == Some(0)
-        && t.cell("t1 (h:m:s)", col).and_then(duration_is_zero) == Some(true)
-        && t.cell("tM (h:m:s)", col).and_then(duration_is_zero) == Some(true)
-        && t.cell("tR (h:m:s)", col).and_then(duration_is_zero) == Some(false);
-    if !rest_only {
-        return;
-    }
-    if let Some(row) = t.row("dt1 (s)")
-        && row.cells.get(col).and_then(|v| decimal_sign(v)).is_some_and(|s| s != 0)
-    {
-        warn(
-            c,
-            row.line,
-            "GCPL-REST-INTERVAL",
-            format!("EC-Lab {release} saves dt1 (s) as 0 for this rest-only step at Ns {col}"),
-        );
-    }
+/// Rows EC-Lab 11.50, 11.62.9 and 11.72.4 set to 0 at GCPL Ns 0 ("must be null for Ns = 0"). Ns 0 runs
+/// only its rest (tR); a rest-only step at a later Ns kept its dt1.
+const GCPL_INITIAL_REST_ZEROS: [&str; 12] =
+    ["Is", "t1 (h:m:s)", "dE1 (mV)", "dt1 (s)", "EM (V)", "tM (h:m:s)", "Im", "dI/dt", "dq", "dtq (s)", "dQM", "dxM"];
+
+fn check_gcpl_initial_rest(c: &mut Checks, release: &str, t: &Technique) {
+    let nonzero: Vec<&str> = GCPL_INITIAL_REST_ZEROS
+        .into_iter()
+        .filter(|key| {
+            t.cell(key, 0).is_some_and(|value| {
+                decimal_sign(value).is_some_and(|s| s != 0) || duration_is_zero(value) == Some(false)
+            })
+        })
+        .collect();
+    let Some(first) = nonzero.first() else { return };
+    warn(
+        c,
+        line_of(t, first),
+        "GCPL-NS0",
+        format!(
+            "EC-Lab {release} runs only the rest (tR) at GCPL Ns 0 and sets {} to 0; start the first current step at Ns 1",
+            nonzero.join(", ")
+        ),
+    );
 }
 
 fn check_eis_column(c: &mut Checks, native: Option<&str>, limit: Option<&DeviceProfile>, t: &Technique, col: usize) {
@@ -170,7 +175,10 @@ fn apply_rule(
                 number_cell(c, t, "EL (V)", col, false);
             }
             if let Some(release) = native {
-                check_gcpl_rest_interval(c, release, t, col);
+                if col == 0 {
+                    check_gcpl_initial_rest(c, release, t);
+                }
+                check_three_decimals(c, release, t, "Is", col);
             }
         }
         ColumnRule::Chronopotentiometry => duration(c, t, "ts (h:m:s)", col),
@@ -199,11 +207,25 @@ pub fn check_standard(c: &mut Checks, t: &Technique, size: usize, native: Option
     let cycle_techniques = [GCPL, "Chronopotentiometry", "Chronoamperometry / Chronocoulometry", PEIS, GEIS];
     if cycle_techniques.contains(&t.name.as_str()) && (t.row("goto Ns'").is_some() || t.row("nc cycles").is_some()) {
         // A single-sequence export can omit the Ns row. Inactive branches retain saved values.
+        let gcpl = t.name == GCPL;
         for col in 0..size {
             if let Some(count) = natural(c, t, "nc cycles", col)
                 && count > 0
             {
-                sequence_target(c, t, "goto Ns'", col, size, false, t.name == GCPL);
+                sequence_target(c, t, "goto Ns'", col, size, false, gcpl);
+                if let Some(release) = native
+                    && gcpl
+                    && t.cell("goto Ns'", col).and_then(to_nat).is_some_and(|n| n == 0)
+                {
+                    warn(
+                        c,
+                        line_of(t, "goto Ns'"),
+                        "GCPL-LOOP-TARGET",
+                        format!(
+                            "EC-Lab {release} needs goto Ns' of 1 or more and resets goto Ns' and nc cycles at Ns {col}; Ns 0 is the initial rest"
+                        ),
+                    );
+                }
             }
         }
     }

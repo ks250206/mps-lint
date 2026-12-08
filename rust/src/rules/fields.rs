@@ -47,6 +47,38 @@ pub fn natural(c: &mut Checks, t: &Technique, key: &str, col: usize) -> Option<N
     natural_plus(c, t, key, col, false)
 }
 
+/// Significant digits after the decimal point of a plain decimal, ignoring trailing zeros: 4 for `0.0785`, 3 for
+/// `0.1570`. None for other notations.
+pub fn fraction_digits(s: &str) -> Option<usize> {
+    decimal_sign(s)?;
+    if s.contains(['e', 'E']) {
+        return None;
+    }
+    let replaced = s.replace(',', ".");
+    match replaced.split('.').collect::<Vec<_>>().as_slice() {
+        [_] => Some(0),
+        [_, frac] => Some(frac.trim_end_matches('0').chars().count()),
+        _ => None,
+    }
+}
+
+/// EC-Lab 11.50 saved MB control, limit and record values and GCPL `Is` with three decimals:
+/// 0.0785 became 0.079 and 3.6125 became 3.612, while 78.5 uA kept its value.
+pub fn check_three_decimals(c: &mut Checks, release: &str, t: &Technique, key: &str, col: usize) {
+    let Some(row) = t.row(key) else { return };
+    let Some(value) = row.cells.get(col) else { return };
+    if fraction_digits(value).is_some_and(|n| n > 3) {
+        warn(
+            c,
+            row.line,
+            "DECIMALS",
+            format!(
+                "EC-Lab {release} saves {key} '{value}' at Ns {col} with three decimals and rounds the rest; write it in a smaller unit"
+            ),
+        );
+    }
+}
+
 pub fn number_cell(c: &mut Checks, t: &Technique, key: &str, col: usize, positive: bool) {
     if let Some(value) = required_cell(c, t, key, col) {
         let sign = decimal_sign(value);
@@ -64,6 +96,37 @@ pub fn quantity(c: &mut Checks, t: &Technique, key: &str, unit: &str, col: usize
 
 pub fn is_current_unit(s: &str) -> bool {
     ["A", "mA", "\u{b5}A", "\u{3bc}A", "uA", "nA", "pA", "fA"].contains(&s)
+}
+
+/// References EC-Lab 11.72.4 kept for a potential. It saved an unknown one (for example `Li`) as Eoc.
+pub const POTENTIAL_REFERENCES: [&str; 4] = ["Ref", "Eoc", "Ectrl", "Emeas"];
+
+/// References EC-Lab 11.72.4 kept for a current. It saved an unknown one (for example `Ref`) as <None>.
+pub const CURRENT_REFERENCES: [&str; 2] = ["<None>", "Ictrl"];
+
+/// Warn when a reference cell holds a name EC-Lab replaces.
+pub fn check_reference(c: &mut Checks, release: &str, line: usize, place: &str, value: &str, choices: &[&str]) {
+    if value.is_empty() || choices.contains(&value) {
+        return;
+    }
+    let choices = choices.join(", ");
+    if POTENTIAL_REFERENCES.contains(&value) || CURRENT_REFERENCES.contains(&value) {
+        warn(
+            c,
+            line,
+            "VS-REFERENCE",
+            format!("'{value}' at {place} is not a reference EC-Lab {release} keeps here ({choices})"),
+        );
+    } else {
+        warn(
+            c,
+            line,
+            "VS-REFERENCE",
+            format!(
+                "EC-Lab {release} does not know reference '{value}' at {place} and replaces it (Eoc for a potential, <None> for a current); use {choices}"
+            ),
+        );
+    }
 }
 
 pub fn required_unit(c: &mut Checks, t: &Technique, key: &str, col: usize, code: &str, accept: impl Fn(&str) -> bool) {
@@ -89,4 +152,21 @@ pub fn flag(c: &mut Checks, t: &Technique, key: &str, col: usize) -> Option<bool
     }
     report(c, line_of(t, key), "MPS-FLAG", format!("{key} must be 0 or 1 (column {})", col + 1));
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fraction_digits;
+
+    #[test]
+    fn fraction_digits_ignore_trailing_zeros() {
+        assert_eq!(fraction_digits("0.0785"), Some(4));
+        assert_eq!(fraction_digits("0.1570"), Some(3));
+        assert_eq!(fraction_digits("-3,6125"), Some(4));
+        assert_eq!(fraction_digits("78"), Some(0));
+        assert_eq!(fraction_digits("78."), Some(0));
+        assert_eq!(fraction_digits("1.2345e1"), None);
+        assert_eq!(fraction_digits("1.2345E1"), None);
+        assert_eq!(fraction_digits("abc"), None);
+    }
 }

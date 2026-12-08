@@ -14,7 +14,7 @@ lake test
 
 ## Rust 版（単体バイナリ）
 
-[`rust/`](rust/) に同じ検査を Rust へ移植したクレートがあります。外部依存はなく、リリースビルドは約 350 KB の単体バイナリです（Lean 版は約 4 MB。macOS arm64 で `opt-level = "s"`、LTO、`codegen-units = 1`、`strip`、`panic = "abort"`）。Lean 版を基準とし、診断の文言・順序・行番号、標準出力と標準エラーの分け方、終了コードがバイト単位で一致するように保っています。
+[`rust/`](rust/) に同じ検査を Rust へ移植したクレートがあります。外部依存はなく、リリースビルドは約 360 KB の単体バイナリです（Lean 版は約 4 MB。macOS arm64 で `opt-level = "s"`、LTO、`codegen-units = 1`、`strip`、`panic = "abort"`）。Lean 版を基準とし、診断の文言・順序・行番号、標準出力と標準エラーの分け方、終了コードがバイト単位で一致するように保っています。
 
 ```sh
 cargo build --release --manifest-path rust/Cargo.toml
@@ -38,11 +38,12 @@ python3 scripts/parity.py
 | `repo` | リポジトリ内の全 `.mps`。オプションなし、`--strict`、`--summary`、各 `--assume-ec-lab`、それらの組み合わせ |
 | `mutants` | `dataset/catalog/*.jsonl` の全変異（`mutants.py materialize` で生成）。そのまま、`--summary --strict`、機種を入れ替えた版（VMP-300 と VMP3）、バージョン行なし（単独、`--assume-ec-lab=11.50`、`--assume-ec-lab=11.72`）、BT-Lab 版、300件ずつの一括実行 |
 | `labels` | `dataset/labels/*.jsonl` のラベル付き変異（11.50 用の元ファイルによるものを含む）。`mutants` と同じ組み合わせ |
+| `extra` | `--extra` で指定したリポジトリ外の `.mps`（その場で読み、コピーしない）。各オプションの組み合わせと `mutants` と同じ変形版 |
 | `cli` | `--help`、不正なオプション、ファイルなし、ディレクトリ、読み取り権限なし、シンボリックリンクのループ、長すぎる名前、UTF-8 でない名前など |
 | `edge` | 空ファイル、BOM のみ、不正な UTF-8、ヘッダーなし、CR 改行、壊れた表、巨大な数、`_` 区切りの数、7 MHz 前後の VMP-300 の EIS 周波数などの手作りの入力 |
 | `fuzz` | リポジトリの `.mps` を乱数で編集した入力（既定 3000 件、`--seed` で固定） |
 
-一致しないケースがあれば差分を表示し、終了コード 1 を返します。最後に、Lean の規則に現れる診断コードのうち一度も出力されなかったものを表示します。Lean 側の規則を変えたときはこの確認を実行し、Rust 側を合わせてください。`--no-build` で既存のビルドを使い、`--fuzz N` で乱数入力の数、`--keep DIR` で入力の保存先、`--lean`・`--rust` で比較するバイナリを指定できます。
+一致しないケースがあれば差分を表示し、終了コード 1 を返します。最後に、Lean の規則に現れる診断コードのうち一度も出力されなかったものを表示します。Lean 側の規則を変えたときはこの確認を実行し、Rust 側を合わせてください。`--no-build` で既存のビルドを使い、`--fuzz N` で乱数入力の数、`--keep DIR` で入力の保存先、`--lean`・`--rust` で比較するバイナリ、`--extra` で追加のファイルやグロブ（例: `--extra '/path/to/case-*/*.mps'`）を指定できます。
 
 ## MPS 作成スキル
 

@@ -50,9 +50,15 @@ fn gcpl() -> String {
 fn layout_coverage() {
     let gcpl = gcpl();
     expect_warnings("unversioned EC-Lab layout", &gcpl, &["COVERAGE-LAYOUT"]);
-    check_warnings("assumed EC-Lab layout", &parse_assuming(&gcpl, 11, 50), &[]);
+    // The assumed release replaces the coverage warning with its native checks: this partial GCPL lacks
+    // native rows, and its Ns 0 has a duration that EC-Lab sets to 0.
+    check_warnings("assumed EC-Lab layout", &parse_assuming(&gcpl, 11, 50), &["NATIVE-ROWS", "GCPL-NS0"]);
     for version in ["11.50", "11.62.9", "11.72.4"] {
-        expect_warnings(&format!("EC-Lab {version} layout"), &ec_lab_version(version, &gcpl), &[]);
+        expect_warnings(
+            &format!("EC-Lab {version} layout"),
+            &ec_lab_version(version, &gcpl),
+            &["NATIVE-ROWS", "GCPL-NS0"],
+        );
     }
     let no_dxm = gcpl.replace(&(row("dxM", &["0"]) + "\r\n"), "");
     let constructed = Document {

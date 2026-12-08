@@ -9,11 +9,12 @@ stderr and exit code must be identical. The inputs are:
             as saved, with the other device (VMP-300 and VMP3 swapped), unversioned (alone and
             with --assume-ec-lab=11.50 and 11.72) and as BT-Lab
   labels    every labeled mutant of dataset/labels/*.jsonl, with the same variants
+  extra     files named with --extra (read in place), with each flag combination and the same variants
   cli       flag variants, bad flags, missing files and other unreadable paths
   edge      hand-made files: empty, invalid UTF-8, missing header, damaged tables, odd numbers
   fuzz      seeded random edits of the repository files (--fuzz N, 0 to skip)
 
-Usage: python3 scripts/parity.py [--no-build] [--fuzz N] [--seed S] [--jobs J] [--keep DIR]
+Usage: python3 scripts/parity.py [--no-build] [--fuzz N] [--seed S] [--jobs J] [--keep DIR] [--extra GLOB ...]
 Exit status: 0 when every case matches, 1 on any mismatch, 2 when a build or setup step fails.
 """
 
@@ -22,6 +23,7 @@ import collections
 import concurrent.futures
 import functools
 import difflib
+import glob
 import json
 import os
 import random
@@ -140,6 +142,33 @@ def edge_files():
     v1162 = [b"EC-LAB for windows v11.62 (software)", b""]
     v1150 = [b"EC-LAB for windows v11.50 (software)", b""]
     vmp3 = [b"Device : VMP3", b""]
+    ocv_rows = [row("tR (h:m:s)", ["0:00:10"]), row("dER/dt (mV/h)", ["0"]), row("record", ["Ewe"]),
+                row("dER (mV)", ["0"]), row("dtR (s)", ["1"]), row("E range min (V)", ["-10"]),
+                row("E range max (V)", ["10"])]
+    mb_native = [
+        row("Ns", ["0", "1", "2", "3"]), row("ctrl_type", ["CC", "CV", "OCV", "CC-CV"]),
+        row("Apply I/C", ["I", "I", "I", "I"]), row("current/potential", ["current", "potential", "current", "current"]),
+        row("ctrl1_val", ["-0.0785", "3.6125", "1", "-2,50000"]), row("ctrl1_val_unit", ["xA", "V", "mA", "µA"]),
+        row("ctrl1_val_vs", ["Ictrl", "Li", "", "Ref"]), row("ctrl2_val", ["1.23456", "", "", "4.2001"]),
+        row("ctrl2_val_unit", ["V", "", "", "V"]), row("ctrl3_val", ["", "", "", "1e-3"]),
+        row("ctrl3_val_unit", ["", "", "", "mA"]), row("charge/discharge", ["charge", "Charge", "Plating", ""]),
+        row("lim_nb", ["3", "2", "1", "1"]),
+        row("lim1_type", ["Q", "|I|", "FOO", "|Q|"]), row("lim1_comp", [">=", "=>", "<", "<"]),
+        row("lim1_value", ["1.00005", "2", "3", "0.5"]), row("lim1_value_unit", ["mAh", "V", "h", "C"]),
+        row("lim1_action", ["End technique", "Stop experiment", "Goto sequence", "stop"]),
+        row("lim1_seq", ["", "", "5", ""]),
+        row("lim2_type", ["Time", "Ece", "", ""]), row("lim2_comp", ["<=", ">", "", ""]),
+        row("lim2_value", ["1", "0.1", "", ""]), row("lim2_value_unit", ["kh", "mA", "", ""]),
+        row("lim2_action", ["Next technique", "Stop", "", ""]),
+        row("lim3_type", ["Ewe-Ece", "", "", ""]), row("lim3_comp", ["=", "", "", ""]),
+        row("lim3_value", ["4", "", "", ""]), row("lim3_value_unit", ["mV", "", "", ""]),
+        row("lim3_action", ["Next sequence", "", "", ""]),
+        row("rec_nb", ["2", "1", "0", "1"]), row("rec1_type", ["Q", "FOO", "", "Power"]),
+        row("rec1_value", ["0.12345", "1", "", "2"]), row("rec1_value_unit", ["mA.h", "s", "", "W"]),
+        row("rec2_type", ["|I|", "", "", ""]), row("rec2_value", ["1", "", "", ""]),
+        row("rec2_value_unit", ["V", "", "", ""]),
+        row("I Range", ["100 µA", "7 mA", "Auto", "100 μA"]), row("Bandwidth", ["5", "5", "5", "5"]),
+    ]
     vmp300_eis = [row("Ns", ["0", "1", "2", "3"]), row("Mode", ["Single sine"] * 4),
                   row("fi", ["7.000", "7.0000001", "7000.001", "7000000000000000000000e-15"]),
                   row("unit fi", ["MHz", "MHz", "kHz", "MHz"]),
@@ -225,6 +254,20 @@ def edge_files():
                                          extra=v1150 + [b"Device : VMP-300", b""]),
         "eis-vmp300-1172.mps": synthetic("Potentio Electrochemical Impedance Spectroscopy", vmp300_eis,
                                          extra=[b"EC-LAB for windows v11.72.4 (software)", b"Device : VMP-300"]),
+        # Native Modulo Bat tokens EC-Lab replaces, with and without a version line.
+        "mb-native-1162.mps": synthetic("Modulo Bat", mb_native, extra=v1162 + [b"Device : VMP-300", b""]),
+        "mb-native.mps": synthetic("Modulo Bat", mb_native, extra=[b"Device : VMP3", b""]),
+        # Native row labels: a row too many, rows missing at the end, an Ns row, Multi sine, references.
+        "rows-extra-1162.mps": synthetic("Open Circuit Voltage", ocv_rows + [row("foo", ["1"])], extra=v1162),
+        "rows-short-1150.mps": synthetic("Open Circuit Voltage", ocv_rows[:-2], extra=v1150),
+        "rows-loop-1162.mps": synthetic("Loop", [row("Ns", ["0"]), row("nt times", ["1"]), row("goto Ne", ["1"])],
+                                        extra=v1162),
+        "rows-multisine-1162.mps": synthetic("Potentio Electrochemical Impedance Spectroscopy",
+                                             [row("Mode", ["Multi sine"]), row("vs.", ["Li"])], extra=v1162),
+        "rows-references.mps": synthetic("Cyclic Voltammetry",
+                                         [row("Ns", ["0", "1", "2", "3"]), row("vs.", ["", "Li", "<None>", "Ictrl"]),
+                                          row("EM1 vs.", ["Ref", "Eoc", "", "ictrl"]),
+                                          row("vs. x", ["", "", "", ""])]),
         "bcd.mps": synthetic("Battery Capacity Determination",
                              [row("Ns", ["0", "1", "2"]), row("Set I/C", ["I", "C / N", "x"]),
                               row("Is1", ["+0", "1", ""]), row("unit Is1", ["V", "", ""]),
@@ -347,7 +390,18 @@ def fuzz_one(rng, seed):
 # ---------------------------------------------------------------- cases
 
 
-def collect_cases(work, fuzz, seed):
+def extra_files(patterns):
+    """Files outside the repository, from paths or glob patterns; each pattern must match a file."""
+    found = []
+    for pattern in patterns:
+        matches = sorted(Path(m).resolve() for m in glob.glob(os.path.expanduser(pattern)) if Path(m).is_file())
+        if not matches:
+            sys.exit(f"--extra {pattern}: no such file")
+        found += [m for m in matches if m not in found]
+    return found
+
+
+def collect_cases(work, fuzz, seed, extra=()):
     cases = []
     counts = {}
 
@@ -366,22 +420,31 @@ def collect_cases(work, fuzz, seed):
         "unversioned": without_version,
         "btlab": lambda d: d.replace(b"EC-LAB SETTING FILE", b"BT-LAB SETTING FILE", 1),
     }
+
+    def add_variants(group, path, folder):
+        for name, edit in variants.items():
+            copy = variant(path, folder / name, edit)
+            if name == "unversioned":
+                add(group, [copy])
+                add(group, ["--assume-ec-lab=11.50", copy])
+                add(group, ["--assume-ec-lab=11.72", copy])
+            else:
+                add(group, [copy])
+
     for group, source in (("mutants", "catalog"), ("labels", "labels")):
         for stem, mutants in materialize_mutants(work, source):
             for path in mutants:
                 add(group, ["--", path])
                 add(group, ["--summary", "--strict", path])
-                for name, edit in variants.items():
-                    copy = variant(path, work / "variants" / source / stem / name, edit)
-                    if name == "unversioned":
-                        add(group, [copy])
-                        add(group, ["--assume-ec-lab=11.50", copy])
-                        add(group, ["--assume-ec-lab=11.72", copy])
-                    else:
-                        add(group, [copy])
+                add_variants(group, path, work / "variants" / source / stem)
             # Many files per call, as dataset/mutants.py lints them.
             for start in range(0, len(mutants), 300):
                 add(group, ["--", *mutants[start:start + 300]])
+
+    for k, path in enumerate(extra_files(extra)):
+        for flags in FLAG_SETS:
+            add("extra", [*flags, path])
+        add_variants("extra", path, work / "variants" / "extra" / f"{k:03d}")
 
     edge = work / "edge"
     edge.mkdir()
@@ -426,11 +489,16 @@ def collect_cases(work, fuzz, seed):
 
 def lean_codes():
     """Diagnostic codes the Lean rules can emit, read from their string literals.
-    Matched values such as `some "CC-CV"` and device names are not codes."""
+    Matched values such as `some "CC-CV"`, device names and lists of names such as
+    `["CC", "CV", "CC-CV"]` are not codes."""
     literal = re.compile(r'(?<!some )(?<!name := )"([A-Z]+(?:-[A-Z0-9]+)+)"')
+    string_list = re.compile(r'\[\s*"[^\]]*\]')
+    # A code without a hyphen, such as DECIMALS, is found where it follows the line it is reported at.
+    after_line = re.compile(r'\bline "([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*)"')
     found = set()
     for path in (ROOT / "MpsLint").rglob("*.lean"):
-        found |= set(literal.findall(path.read_text(encoding="utf-8")))
+        text = string_list.sub("", path.read_text(encoding="utf-8"))
+        found |= set(literal.findall(text)) | set(after_line.findall(text))
     return found
 
 
@@ -460,6 +528,8 @@ def main():
     parser.add_argument("--keep", type=Path, help="write the inputs to this new folder and keep them")
     parser.add_argument("--lean", type=Path, default=LEAN, help=f"reference binary (default {LEAN.relative_to(ROOT)})")
     parser.add_argument("--rust", type=Path, default=RUST, help=f"binary under test (default {RUST.relative_to(ROOT)})")
+    parser.add_argument("--extra", nargs="+", default=[], metavar="GLOB",
+                        help="also compare these .mps files or glob patterns, read where they are")
     args = parser.parse_args()
 
     if not args.no_build:
@@ -475,7 +545,7 @@ def main():
     else:
         work = Path(tempfile.mkdtemp(prefix="mps-lint-parity-"))
     try:
-        cases, counts = collect_cases(work, args.fuzz, args.seed)
+        cases, counts = collect_cases(work, args.fuzz, args.seed, args.extra)
         mismatches = []
         exits = collections.Counter()
         codes = collections.Counter()

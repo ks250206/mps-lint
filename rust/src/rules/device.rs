@@ -122,6 +122,10 @@ pub fn check_eis_ceiling(
     }
 }
 
+/// I Range names EC-Lab 11.72.4 kept on a VMP-300 channel. It saved `100 µA` as 10 mA ("shunt 12 A is not
+/// available"), and earlier probes saw 1 nA, 400 mA and 10 A replaced as well.
+const VMP_RANGES: [&str; 10] = ["Auto", "1 A", "100 mA", "10 mA", "1 mA", "100 uA", "10 uA", "1 uA", "100 nA", "10 nA"];
+
 /// Bandwidth and I Range rows of any technique, against the device's choices.
 pub fn check_device_rows(c: &mut Checks, device: Option<&DeviceProfile>, t: &Technique) {
     let Some(device) = device else { return };
@@ -148,6 +152,19 @@ pub fn check_device_rows(c: &mut Checks, device: Option<&DeviceProfile>, t: &Tec
                     "DEVICE-I-RANGE",
                     format!(
                         "I Range {cell} at Ns {col} is not available on the {}; EC-Lab sets it to 10 mA",
+                        device.name
+                    ),
+                );
+            } else if row.key == "I Range" && !cell.is_empty() && !VMP_RANGES.contains(&cell.as_str()) {
+                let ascii = cell.replace(['\u{b5}', '\u{3bc}'], "u");
+                let advice =
+                    if VMP_RANGES.contains(&ascii.as_str()) { format!("; write '{ascii}'") } else { String::new() };
+                warn(
+                    c,
+                    row.line,
+                    "DEVICE-I-RANGE",
+                    format!(
+                        "I Range '{cell}' at Ns {col} is not an I Range name of the {}; EC-Lab replaces it{advice}",
                         device.name
                     ),
                 );

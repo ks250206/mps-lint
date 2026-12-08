@@ -8,6 +8,7 @@ use crate::rules::fields::Checks;
 use crate::rules::linked::{check_loop, check_wait};
 use crate::rules::modular_control::check_modular_control;
 use crate::rules::modulo_bat::check_modulo_bat;
+use crate::rules::native_rows::{check_native_rows, check_technique_references};
 use crate::rules::sequences::check_sequence_table;
 use crate::rules::standard::check_standard;
 use crate::text::Nat;
@@ -17,6 +18,10 @@ fn check_technique(c: &mut Checks, t: &Technique, previous: &[Nat], doc: &Docume
     check_ec_lab_layout(c, t, doc.ec_lab_release.as_ref(), doc.software);
     let native = doc.native_release();
     let native = native.as_deref();
+    if let Some(release) = native {
+        check_native_rows(c, t, release);
+        check_technique_references(c, t, release);
+    }
     let limit = device_profile(doc.device.as_deref(), doc.ec_lab_release.as_ref());
     let limit = limit.as_ref();
     check_device_rows(c, limit, t);
