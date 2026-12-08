@@ -1,5 +1,12 @@
 # mps-lint
 
+[![CI](https://github.com/ks250206/mps-lint/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ks250206/mps-lint/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/ks250206/mps-lint)](https://github.com/ks250206/mps-lint/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/ks250206/mps-lint/total)](https://github.com/ks250206/mps-lint/releases)
+[![License](https://img.shields.io/github/license/ks250206/mps-lint)](LICENSE)
+
+[English](README.en.md) | 日本語
+
 Bio-Logic EC-Lab・BT-Lab の実験設定ファイル（`.mps`）を読み、構文と手法間・ステップ間の整合性を検査する Lean 4 製 CLI です。機器への接続は不要です。
 
 ```sh
@@ -11,6 +18,36 @@ lake test
 ```
 
 通常は診断だけを標準エラーに出力します。各診断はファイル名、1始まりの行番号、診断コード、理由を含みます。検査範囲と設定値の自動補正に関する警告には、コードの前に `warning:` が付きます。`--summary` を付けると手法の順序、シーケンス表の列数、Modulo Bat の各ステップの制御モードを標準出力に表示します。終了コードは正常が `0`、エラーの診断ありが `1`、引数または読み込みエラーが `2` です。警告だけなら `0` で、`--strict` を付けると警告も `1` になります。複数ファイルを指定すると全件を処理します。
+
+## インストール
+
+[GitHub のリリース](https://github.com/ks250206/mps-lint/releases/latest)に Rust 版のビルド済みバイナリがあります。使う環境のアーカイブを1つダウンロードして展開してください。アーカイブには `mps-lint`（Windows は `mps-lint.exe`）、`README.md`、`LICENSE` が入っています。Lean や Rust のツールチェーンは不要です。
+
+| 環境 | アーカイブ |
+| --- | --- |
+| macOS（Apple Silicon） | `mps-lint-vX.Y.Z-aarch64-apple-darwin.tar.gz` |
+| Windows（x64） | `mps-lint-vX.Y.Z-x86_64-pc-windows-msvc.zip` |
+| Linux（x64、静的リンク） | `mps-lint-vX.Y.Z-x86_64-unknown-linux-musl.tar.gz` |
+
+```sh
+gh release download --repo ks250206/mps-lint --pattern '*-aarch64-apple-darwin.tar.gz' --pattern SHA256SUMS.txt
+tar -xzf mps-lint-v*-aarch64-apple-darwin.tar.gz
+./mps-lint-v*-aarch64-apple-darwin/mps-lint experiment.mps
+```
+
+バイナリにはコード署名がありません。
+
+- macOS でブラウザからダウンロードした場合は、Gatekeeper が実行を止めます。展開後に `xattr -d com.apple.quarantine ./mps-lint` で隔離属性を外してください。`curl` や `gh release download` で取得した場合は属性が付かないため不要です。
+- Windows では SmartScreen が警告を出すことがあります。「詳細情報」→「実行」で起動できます。
+
+ダウンロードしたアーカイブは、`SHA256SUMS.txt` のハッシュと、リリース用ワークフローが付けたビルド来歴（attestation）で確かめられます。
+
+```sh
+shasum -a 256 -c SHA256SUMS.txt --ignore-missing   # Linux: sha256sum -c SHA256SUMS.txt --ignore-missing
+gh attestation verify mps-lint-v0.1.0-aarch64-apple-darwin.tar.gz -R ks250206/mps-lint
+```
+
+Windows の PowerShell では、`Get-FileHash mps-lint-v0.1.0-x86_64-pc-windows-msvc.zip -Algorithm SHA256` の値を `SHA256SUMS.txt` と比べます。
 
 ## Rust 版（単体バイナリ）
 
@@ -43,7 +80,7 @@ python3 scripts/parity.py
 | `edge` | 空ファイル、BOM のみ、不正な UTF-8、ヘッダーなし、CR 改行、壊れた表、巨大な数、`_` 区切りの数、7 MHz 前後の VMP-300 の EIS 周波数などの手作りの入力 |
 | `fuzz` | リポジトリの `.mps` を乱数で編集した入力（既定 3000 件、`--seed` で固定） |
 
-一致しないケースがあれば差分を表示し、終了コード 1 を返します。最後に、Lean の規則に現れる診断コードのうち一度も出力されなかったものを表示します。Lean 側の規則を変えたときはこの確認を実行し、Rust 側を合わせてください。`--no-build` で既存のビルドを使い、`--fuzz N` で乱数入力の数、`--keep DIR` で入力の保存先、`--lean`・`--rust` で比較するバイナリ、`--extra` で追加のファイルやグロブ（例: `--extra '/path/to/case-*/*.mps'`）を指定できます。
+一致しないケースがあれば差分を表示し、終了コード 1 を返します。最後に、Lean の規則に現れる診断コードのうち一度も出力されなかったものを表示します。Lean 側の規則を変えたときはこの確認を実行し、Rust 側を合わせてください。[CI](.github/workflows/ci.yml) は main への push と pull request ごとに、リポジトリ内の入力すべてでこの確認を実行します。`--no-build` で既存のビルドを使い、`--fuzz N` で乱数入力の数、`--keep DIR` で入力の保存先、`--lean`・`--rust` で比較するバイナリ、`--extra` で追加のファイルやグロブ（例: `--extra '/path/to/case-*/*.mps'`）を指定できます。
 
 ## MPS 作成スキル
 
