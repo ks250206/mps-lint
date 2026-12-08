@@ -44,3 +44,5 @@ Set the EC-Lab software header and device to match the intended native layout. F
 Lines tagged `warning:` with a `COVERAGE-` code name a technique, MB control mode or row layout that the linter reads but does not interpret. The writer still saves the file. Check those parts against an authorized export. For EC-Lab 11.62 also inspect warnings about GCPL rest intervals, MB time and PEIS frequency units, and nonnumeric PEIS amplitude. Use `--strict` to fail on either kind of warning. Unknown parameter rows in recognized techniques can still pass silently.
 
 Read the saved bytes back and compare technique order, per-step controls and actual loop destinations against the requested schedule. Inspect every relevant unit and condition even after a clean lint. Report exit status, coverage warnings, assumptions, and whether EC-Lab or BT-Lab import was actually tested.
+
+For native validation on EC-Lab 11.62.9, follow the [OLECOM MODE operating guide (Japanese)](references/ec-lab-ole-com.md). Record the COM load result, GUI acceptance and re-exported values separately.

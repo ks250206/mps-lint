@@ -26,6 +26,8 @@ npx skills add ks250206/mps-lint --skill biologic-mps
 
 回帰テストには、仮想 VMP-300 の EC-Lab 11.62.9 で読み込みを確認した合成 MPS 13件を使用しています。単独手法12件と、Loop を含む13手法の連結例があります。[データセットと検証条件](dataset/README.md)
 
+Python から EC-Lab に MPS を読み込ませ、GUI で確定して保存値を照合する手順は、[OLECOM MODE 操作マニュアル](skills/biologic-mps/references/ec-lab-ole-com.md)にまとめています。
+
 | 対象 | 検査 |
 | --- | --- |
 | 共通構造 | 先頭識別子、宣言手法数、1からの手法番号、手法名。シーケンス表は0からの `Ns` と各行の列数を照合 |
