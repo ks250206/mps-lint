@@ -13,15 +13,16 @@ open Rules
 private def checkTechnique (t : Technique) (previous : Array Nat) (doc : Document) : Checks Unit := do
   checkSequenceTable t
   checkEcLabLayout t doc.ecLabRelease doc.software
+  let ecLab1162 := doc.software == .ecLab && doc.ecLabRelease == some (11, 62)
   let size := t.sequenceCount?.getD 1
   match t.name with
-  | "Loop" => checkLoop t previous
+  | "Loop" => checkLoop t previous ecLab1162
   | "Wait" => for col in [:size] do checkWait t col previous
   | "CCCV cycling" => for col in [:size] do checkCccv t col
-  | "Modulo Bat" => checkModuloBat t
+  | "Modulo Bat" => checkModuloBat t ecLab1162
   | name =>
     if isModularControl name then checkModularControl t
-    else checkStandard t size
+    else checkStandard t size ecLab1162
 
 def lint (doc : Document) : Array Diagnostic := Id.run do
   let mut result := doc.diagnostics

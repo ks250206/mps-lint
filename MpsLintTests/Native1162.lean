@@ -1,0 +1,51 @@
+import MpsLintTests.Support
+
+namespace MpsLintTests
+
+open MpsLint
+
+private def fixture (stem : String) : IO String :=
+  IO.FS.readFile (System.FilePath.mk "dataset" / "vmp300" / (stem ++ ".mps"))
+
+private def warnings (src : String) := codesOf .warning (parse src.toUTF8)
+
+def checkNative1162 : IO Unit := do
+  let linked ← fixture "linked"
+  let target := fun dest => changed linked "goto Ne" ["12"] [dest]
+  checkCodes "signed positive Loop target" (target "+12") []
+  checkCodes "signed out-of-range target" (target "+13") ["MPS-TECH-TARGET"]
+  for dest in ["+", "++12", "-12", "+1.2"] do
+    checkCodes "malformed Loop target" (target dest) ["MPS-INTEGER"]
+  let noVersion := (target "+12").replace "EC-LAB for windows v11.62 (software)" ""
+  check (codesOf .error (parse noVersion.toUTF8 (some (11, 62))) == []) "assumed 11.62 Loop target"
+  check (codesOf .error (parse noVersion.toUTF8) == ["MPS-INTEGER"]) "unversioned Loop target"
+
+  let gcpl ← fixture "gcpl"
+  let rest := changed gcpl "dt1 (s)" ["0.000","1.000"] ["1.000","1.000"]
+  check (warnings rest == ["GCPL-REST-INTERVAL"]) "rest-only recording interval"
+  check (warnings (changed rest "t1 (h:m:s)" ["0:00:00.000","0:10:00.000"]
+    ["0:00:01.000","0:10:00.000"]) == []) "active first phase"
+  check (warnings (rest.replace "v11.62" "v11.50") == []) "GCPL warning is release-specific"
+  check (warnings (rest.replace "EC-LAB SETTING FILE" "BT-LAB SETTING FILE") == ["COVERAGE-LAYOUT"])
+    "GCPL native correction does not apply to BT-Lab"
+
+  let mb ← fixture "mb"
+  check (warnings (changed mb "lim1_value_unit" ["h","h"] ["mA","h"]) == ["MB-TIME-UNIT"])
+    "active time limit"
+  check (warnings (changed mb "lim1_value_unit" ["h","h"] ["h","mA"]) == [])
+    "unused limit retains no active time setting"
+  for unit in ["d", "h", "mn", "s", "ms"] do
+    check (warnings (changed mb "lim1_value_unit" ["h","h"] [unit,"h"]) == []) "native time unit"
+  check (warnings (changed mb "ctrl2_val_unit" ["V","kHz"] ["V","mA"]) == ["MB-PEIS-FREQ-UNIT"])
+    "PEIS start frequency"
+  check (warnings (changed mb "ctrl3_val_unit" ["mA","Hz"] ["mA","mA"]) == ["MB-PEIS-FREQ-UNIT"])
+    "PEIS end frequency"
+  for unit in ["MHz", "kHz", "Hz", "mHz", "uHz"] do
+    check (warnings (changed mb "ctrl2_val_unit" ["V","kHz"] ["V",unit]) == []) "native frequency unit"
+
+  let peis ← fixture "peis"
+  let bad := changed peis "Va (mV)" ["10.000"] ["abc"]
+  check (warnings bad == ["PEIS-AMPLITUDE"]) "nonnumeric single-sine amplitude"
+  check (warnings (bad.replace "v11.62" "v11.50") == []) "PEIS warning is release-specific"
+
+end MpsLintTests

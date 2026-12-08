@@ -2,8 +2,15 @@ import MpsLint.Rules.Sequences
 
 namespace MpsLint.Rules
 
+private def checkNativeUnit (t : Technique) (key : String) (col : Nat) (units : List String)
+    (code : String) : Checks Unit := do
+  let some row := t.row? key | return
+  let some unit := row.cells[col]? | return
+  if !unit.isEmpty && !units.contains unit then
+    warn row.line code s!"{key} '{unit}' at Ns {col} is outside the EC-Lab 11.62 choices ({String.intercalate ", " units}); check the imported unit"
+
 /-- Limits and recording conditions are enabled independently in each MB column. -/
-private def checkSlots (t : Technique) (col size : Nat) (kind : String) : Checks Unit := do
+private def checkSlots (t : Technique) (col size : Nat) (kind : String) (ecLab1162 : Bool) : Checks Unit := do
   let countKey := kind ++ "_nb"
   let some count ← natural t countKey col | return
   if count > 3 then
@@ -16,6 +23,8 @@ private def checkSlots (t : Technique) (col size : Nat) (kind : String) : Checks
       if ["Time", "Ewe", "I"].contains ty then
         quantity t (stem ++ "_value") (stem ++ "_value_unit") col
           (positive := kind == "lim" && ty == "Time")
+        if ecLab1162 && kind == "lim" && ty == "Time" then
+          checkNativeUnit t (stem ++ "_value_unit") col ["d", "h", "mn", "s", "ms"] "MB-TIME-UNIT"
     if kind == "lim" then
       let action ← requiredCell t (stem ++ "_action") col
       if action.map (·.toLower) == some "goto sequence" then
@@ -37,7 +46,7 @@ private def checkCcCv (t : Technique) (col : Nat) : Checks Unit := do
       report (t.row? "ctrl3_val").get!.line "MPS-QUANTITY" s!"expected a nonnegative cutoff current at Ns {col}"
   requiredUnit t "ctrl3_val_unit" col "MB-UNIT" isCurrentUnit
 
-private def checkColumns (t : Technique) (size : Nat) : Checks Unit := do
+private def checkColumns (t : Technique) (size : Nat) (ecLab1162 : Bool) : Checks Unit := do
   for col in [:size] do
     let mode ← requiredCell t "ctrl_type" col
     match mode with
@@ -55,22 +64,24 @@ private def checkColumns (t : Technique) (size : Nat) : Checks Unit := do
       for idx in [2, 3] do
         let key := s!"ctrl{idx}_val"
         quantity t key (key ++ "_unit") col (positive := true)
+        if ecLab1162 then
+          checkNativeUnit t (key ++ "_unit") col ["MHz", "kHz", "Hz", "mHz", "uHz"] "MB-PEIS-FREQ-UNIT"
     -- Rest has no control value. Limits and records are checked below for every mode.
     | some "Rest" | none => pure ()
     | some other =>
       uncovered (t.row? "ctrl_type").get!.line "COVERAGE-MB-MODE"
         s!"control values of {other} are not checked at Ns {col}"
-    checkSlots t col size "lim"
-    checkSlots t col size "rec"
+    checkSlots t col size "lim" ecLab1162
+    checkSlots t col size "rec" ecLab1162
 
-def checkModuloBat (t : Technique) : Checks Unit := do
+def checkModuloBat (t : Technique) (ecLab1162 : Bool := false) : Checks Unit := do
   -- Each MB parameter identifies one row across all sequences.
   let mut seen : Std.HashSet String := {}
   for row in t.rows do
     if seen.contains row.key && row.key != "Ns" then
       report row.line "MB-DUPLICATE" s!"duplicate MB row {row.key}"
     seen := seen.insert row.key
-  if let some size := t.sequenceCount? then checkColumns t size
+  if let some size := t.sequenceCount? then checkColumns t size ecLab1162
   else report t.line "MB-NS" "Modulo Bat without Ns must have a single column of parameters"
 
 end MpsLint.Rules

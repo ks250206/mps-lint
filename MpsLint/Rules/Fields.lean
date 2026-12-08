@@ -7,9 +7,10 @@ abbrev Checks := StateM (Array Diagnostic)
 def report (line : Nat) (code msg : String) : Checks Unit :=
   modify (·.push ⟨line, code, msg, .error⟩)
 
-/-- Mark a part of the file that the rules read but do not interpret. -/
-def uncovered (line : Nat) (code msg : String) : Checks Unit :=
+def warn (line : Nat) (code msg : String) : Checks Unit :=
   modify (·.push ⟨line, code, msg, .warning⟩)
+
+abbrev uncovered := warn
 
 -- Report the sequence even if the offending row (and hence its line) is absent.
 def requiredCell (t : Technique) (key : String) (col : Nat) : Checks (Option String) := do
@@ -19,9 +20,11 @@ def requiredCell (t : Technique) (key : String) (col : Nat) : Checks (Option Str
   report ((row.map (·.line)).getD t.line) "MPS-REQUIRED" s!"missing {key} (column {col+1})"
   return none
 
-def natural (t : Technique) (key : String) (col : Nat) : Checks (Option Nat) := do
+def natural (t : Technique) (key : String) (col : Nat) (allowPlus : Bool := false) :
+    Checks (Option Nat) := do
   let some s ← requiredCell t key col | return none
-  if let some n := s.toNat? then return some n
+  let digits := if allowPlus && s.startsWith "+" then (s.drop 1).toString else s
+  if let some n := digits.toNat? then return some n
   report (t.row? key).get!.line "MPS-INTEGER" s!"{key} needs a nonnegative integer (column {col+1})"
   return none
 
@@ -75,6 +78,10 @@ def duration (t : Technique) (key : String) (col : Nat) : Checks Unit := do
   if let some value ← requiredCell t key col then
     unless validDuration value do
       report (t.row? key).get!.line "MPS-DURATION" s!"invalid {key} duration (column {col+1})"
+
+def durationIsZero? (s : String) : Option Bool := do
+  guard (validDuration s)
+  return !s.toList.any (fun c => '1' ≤ c && c ≤ '9')
 
 def flag (t : Technique) (key : String) (col : Nat) : Checks (Option Bool) := do
   let some n ← natural t key col | return none
