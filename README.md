@@ -12,6 +12,37 @@ lake test
 
 通常は診断だけを標準エラーに出力します。各診断はファイル名、1始まりの行番号、診断コード、理由を含みます。検査範囲と設定値の自動補正に関する警告には、コードの前に `warning:` が付きます。`--summary` を付けると手法の順序、シーケンス表の列数、Modulo Bat の各ステップの制御モードを標準出力に表示します。終了コードは正常が `0`、エラーの診断ありが `1`、引数または読み込みエラーが `2` です。警告だけなら `0` で、`--strict` を付けると警告も `1` になります。複数ファイルを指定すると全件を処理します。
 
+## Rust 版（単体バイナリ）
+
+[`rust/`](rust/) に同じ検査を Rust へ移植したクレートがあります。外部依存はなく、リリースビルドは約 350 KB の単体バイナリです（Lean 版は約 4 MB。macOS arm64 で `opt-level = "s"`、LTO、`codegen-units = 1`、`strip`、`panic = "abort"`）。Lean 版を基準とし、診断の文言・順序・行番号、標準出力と標準エラーの分け方、終了コードがバイト単位で一致するように保っています。
+
+```sh
+cargo build --release --manifest-path rust/Cargo.toml
+rust/target/release/mps-lint experiment.mps
+rust/target/release/mps-lint --summary --assume-ec-lab=11.50 experiment.mps
+cargo test --manifest-path rust/Cargo.toml
+```
+
+オプションと出力は Lean 版と同じです。`dataset/mutants.py` と `dataset/mutation_pilot.py score` の `--linter` にもそのまま渡せます。`cargo test` には `MpsLintTests/` の回帰テストを移植したものと、CLI の出力先・終了コードのテストが入っています。
+
+### Lean 版との一致確認
+
+```sh
+python3 scripts/parity.py
+```
+
+`lake build` と `cargo build --release` を実行してから、両方のバイナリを同じ引数・作業ディレクトリで起動し、標準出力・標準エラー・終了コードを比較します。
+
+| 区分 | 入力 |
+| --- | --- |
+| `repo` | リポジトリ内の全 `.mps`。オプションなし、`--strict`、`--summary`、各 `--assume-ec-lab`、それらの組み合わせ |
+| `mutants` | `dataset/catalog/*.jsonl` の全変異（`mutants.py materialize` で生成）。そのまま、`--summary --strict`、`Device : VMP3` 版、バージョン行なし（`--assume-ec-lab=11.50` の有無）、BT-Lab 版、300件ずつの一括実行 |
+| `cli` | `--help`、不正なオプション、ファイルなし、ディレクトリ、読み取り権限なし、シンボリックリンクのループ、長すぎる名前、UTF-8 でない名前など |
+| `edge` | 空ファイル、BOM のみ、不正な UTF-8、ヘッダーなし、CR 改行、壊れた表、巨大な数、`_` 区切りの数などの手作りの入力 |
+| `fuzz` | リポジトリの `.mps` を乱数で編集した入力（既定 3000 件、`--seed` で固定） |
+
+一致しないケースがあれば差分を表示し、終了コード 1 を返します。最後に、Lean の規則に現れる診断コードのうち一度も出力されなかったものを表示します。Lean 側の規則を変えたときはこの確認を実行し、Rust 側を合わせてください。`--no-build` で既存のビルドを使い、`--fuzz N` で乱数入力の数、`--keep DIR` で入力の保存先、`--lean`・`--rust` で比較するバイナリを指定できます。
+
 ## MPS 作成スキル
 
 ```sh
@@ -90,7 +121,7 @@ EC-Lab 11.62 と 11.72 のファイル（または `--assume-ec-lab=11.62`・`--
 
 未知の手法・行・制御モードも読み込み、共通の構造検査を適用します。対応済みの手法に未知の行が追加されても、その行だけを理由に警告は出ません。固有の意味まで検査する範囲は「検査内容」の表のとおりです。数値・単位欄の検査はその表の条件と書式を対象とします。機種別の許容レンジは「機種別の上限」の項目だけを判定し、実験条件の妥当性は判定しません。
 
-`MpsLint.parse` はバイト列から行番号付きの手法・パラメーター行・セルを取り出し、`MpsLint.lint` はエラーと警告を区別した診断配列を返します。Lean から名前付きフィールドで構築する場合、`Diagnostic.severity` の既定値は `.error`、`Document.software` の既定値は `.ecLab` です。旧版の3引数の位置指定コンストラクタ（`⟨…⟩` や `.mk`）を使うコードには、それぞれ末尾にこの第4引数を追加してください。回帰テストはコード内で組み立てた設定と同梱の合成 MPS を使って実行できます。
+`MpsLint.parse` はバイト列から行番号付きの手法・パラメーター行・セルを取り出し、`MpsLint.lint` はエラーと警告を区別した診断配列を返します。Lean から名前付きフィールドで構築する場合、`Diagnostic.severity` の既定値は `.error`、`Document.software` の既定値は `.ecLab` です。旧版の3引数の位置指定コンストラクタ（`⟨…⟩` や `.mk`）を使うコードには、それぞれ末尾にこの第4引数を追加してください。回帰テストはコード内で組み立てた設定と同梱の合成 MPS を使って実行できます。Rust 版ではクレート `mps_lint` の `parse`（バイト列と `--assume-ec-lab` 相当のリリース）と `lint` が同じ役割です。
 
 EC-Lab の保存バージョンはヘッダーの `EC-LAB for windows v… (software)` から読みます。EC-Lab のバージョンを特定できない場合は、GCPL と MB の行順について `COVERAGE-LAYOUT` を出します。例えば `mps-lint --assume-ec-lab=11.50 file.mps` で対象の行順を検査できます。`11.50`・`11.62`・`11.72` が指定できます。ファイル内にバージョンがあればそちらを使います。
 
@@ -106,5 +137,7 @@ EC-Lab の保存バージョンはヘッダーの `EC-LAB for windows v… (soft
 | `MpsLint/Rules/ModularControl.lean`・`ModuloBat.lean`・`Cccv.lean` | MG・MP のモード別制御、MB の制御と条件、CCCV の段階ごとの条件 |
 | `MpsLint/Rules/Standard.lean` | OCV、CV、EIS などの手法別パラメーターと繰り返し |
 | `MpsLint/Lint.lean`・`Main.lean` | 手法に対応する規則の適用と診断の集約、CLI の入出力 |
+| `rust/src/` | Rust 版。`text.rs` は Lean の文字列・数値の扱い（`String.toNat?` の `_` 区切り、ASCII のみの大文字小文字変換、厳密な UTF-8 判定など）を再現し、他のモジュールは同名の Lean ファイルに1対1で対応 |
+| `rust/tests/`・`scripts/parity.py` | 移植した回帰テストと CLI のテスト、Lean 版との出力一致の確認 |
 
 `MpsLintTests/` に構文・手法別の回帰テストと、架空の入力を作る共通関数があります。

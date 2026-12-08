@@ -1,0 +1,23 @@
+[package]
+name = "mps-lint"
+version = "0.1.0"
+edition = "2024"
+description = "Linter for BioLogic EC-Lab and BT-Lab .mps settings files (Rust port of the Lean reference)"
+publish = false
+
+[lib]
+name = "mps_lint"
+path = "src/lib.rs"
+
+[[bin]]
+name = "mps-lint"
+path = "src/main.rs"
+
+[dependencies]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
