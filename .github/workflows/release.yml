@@ -1,0 +1,134 @@
+name: Release
+
+# Pushing a tag such as v0.1.0 builds the Rust binary for three targets and publishes a GitHub release.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Check the tag
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Compare the tag with rust/Cargo.toml
+        shell: python
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          import os
+          import sys
+          import tomllib
+
+          tag = os.environ["TAG"]
+          with open("rust/Cargo.toml", "rb") as f:
+              version = tomllib.load(f)["package"]["version"]
+          if tag.removeprefix("v") != version:
+              print(f"::error::tag {tag} does not match version {version} in rust/Cargo.toml")
+              sys.exit(1)
+          print(f"tag {tag} matches rust/Cargo.toml version {version}")
+
+  build:
+    name: Build ${{ matrix.target }}
+    needs: version
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    strategy:
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            os: macos-latest
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            # Link the C runtime statically, so that the binary does not need the VC++ redistributable.
+            rustflags: -C target-feature=+crt-static
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+    env:
+      TAG: ${{ github.ref_name }}
+      TARGET: ${{ matrix.target }}
+      RUSTFLAGS: ${{ matrix.rustflags }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # Edition 2024 needs Rust 1.85 or later.
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Install musl tools
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Test
+        run: cargo test --locked
+      - name: Build
+        run: cargo build --release --locked --target "$TARGET"
+      - name: Smoke test
+        run: |
+          bin="target/$TARGET/release/mps-lint"
+          if [ "$RUNNER_OS" = Windows ]; then bin="$bin.exe"; fi
+          "$bin" --help
+          "$bin" ../dataset/vmp300/linked.mps
+      - name: Package
+        id: package
+        run: |
+          name="mps-lint-$TAG-$TARGET"
+          exe=mps-lint
+          if [ "$RUNNER_OS" = Windows ]; then exe=mps-lint.exe; fi
+          mkdir -p "../dist/$name"
+          cp "target/$TARGET/release/$exe" ../README.md "../dist/$name/"
+          cd ../dist
+          if [ "$RUNNER_OS" = Windows ]; then
+            archive="$name.zip"
+            7z a -tzip "$archive" "$name"
+          else
+            archive="$name.tar.gz"
+            tar -czf "$archive" "$name"
+          fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "archive=dist/$archive" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: ${{ steps.package.outputs.archive }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: ${{ steps.package.outputs.archive }}
+          if-no-files-found: error
+
+  release:
+    name: Publish the release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Write SHA256SUMS.txt
+        working-directory: dist
+        run: |
+          sha256sum mps-lint-*.tar.gz mps-lint-*.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: |
+            dist/mps-lint-*.tar.gz
+            dist/mps-lint-*.zip
+            dist/SHA256SUMS.txt
+          fail_on_unmatched_files: true
+          generate_release_notes: true
