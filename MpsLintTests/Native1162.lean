@@ -48,4 +48,16 @@ def checkNative1162 : IO Unit := do
   check (warnings bad == ["PEIS-AMPLITUDE"]) "nonnumeric single-sine amplitude"
   check (warnings (bad.replace "v11.62" "v11.50") == []) "PEIS warning is release-specific"
 
+  -- EC-Lab 11.72.4 saved the same rows as 11.62.9 and kept or corrected the same mutants.
+  let as1172 (src : String) := src.replace "v11.62 (software)" "v11.72 (software)"
+  check (codesOf .error (parse (as1172 (target "+12")).toUTF8) == []) "11.72 Loop target"
+  check (warnings (as1172 rest) == ["GCPL-REST-INTERVAL"]) "11.72 rest-only recording interval"
+  check (warnings (as1172 (changed mb "lim1_value_unit" ["h","h"] ["mA","h"])) == ["MB-TIME-UNIT"])
+    "11.72 active time limit"
+  check (warnings (as1172 (changed mb "ctrl2_val_unit" ["V","kHz"] ["V","mA"])) == ["MB-PEIS-FREQ-UNIT"])
+    "11.72 PEIS start frequency"
+  check (warnings (as1172 bad) == ["PEIS-AMPLITUDE"]) "11.72 nonnumeric single-sine amplitude"
+  let assumed := (bad.replace "EC-LAB for windows v11.62 (software)" "").toUTF8
+  check (codesOf .warning (parse assumed (some (11, 72))) == ["PEIS-AMPLITUDE"]) "assumed 11.72"
+
 end MpsLintTests

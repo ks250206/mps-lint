@@ -168,8 +168,8 @@ class IngestTests(unittest.TestCase):
         record = {"id": "", "seed": mutants.relative(SEED), "seed_sha256": mutants.seed_digest(mutants.relative(SEED)),
                   "technique": cell.technique, "name": cell.name,
                   "row": cell.row, "key": cell.key, "column": cell.column, "old": cell.value, "op": "unit-same"}
-        batch = [dict(record, id="a" * 12, new="mA"), dict(record, id="b" * 12, new="abc"),
-                 dict(record, id="c" * 12, new="uA")]
+        batch = [dict(record, id="a" * 12, new="mA"), dict(record, id="b" * 12, new="abc", split="dev"),
+                 dict(record, id="c" * 12, new="uA"), dict(record, id="d" * 12, new="0")]
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             mutants.write_jsonl(tmp / "batch.jsonl", batch)
@@ -182,6 +182,8 @@ class IngestTests(unittest.TestCase):
                 {"id": "b" * 12, "outcome": "rejected", "resaved": None,
                  "messages": ["12/08/26 16:39:08   VMP-300-virtual   Time limit cannot be negative or null !"]},
                 {"id": "c" * 12, "outcome": "error", "resaved": None, "messages": [], "error": "timed out"},
+                # EC-Lab 11.72 without its Messages box shown: no lines were read.
+                {"id": "d" * 12, "outcome": "rejected", "resaved": None, "messages": None},
             ]
             (tmp / "results.jsonl").write_text("".join(json.dumps(r) + "\n" for r in results))
             args = mutants.argparse.Namespace(batch=tmp / "batch.jsonl", results=tmp, labels=tmp / "labels.jsonl",
@@ -190,10 +192,32 @@ class IngestTests(unittest.TestCase):
             mutants.ingest(args)  # a second run adds nothing
             labels = mutants.read_jsonl(tmp / "labels.jsonl")
         self.assertEqual([(r["id"][0], r["native"], r["saved"]) for r in labels],
-                         [("a", "corrected", "s"), ("b", "rejected", None)])
+                         [("a", "corrected", "s"), ("b", "rejected", None), ("d", "rejected", None)])
         self.assertEqual(labels[0]["messages"], ["Force it and continue ?"])
         self.assertEqual(labels[1]["messages"], ["Time limit cannot be negative or null !"])
+        self.assertNotIn("messages", labels[2])
         self.assertEqual(labels[0]["seed_sha256"], record["seed_sha256"])
+        # A label pinned to dev stays pinned when it is observed again (e.g. on another release).
+        self.assertEqual([r.get("split") for r in labels], [None, "dev", None])
+
+    def test_results_from_other_software_are_refused(self):
+        import json
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            mutants.write_jsonl(tmp / "batch.jsonl", [])
+            result = {"id": "e" * 12, "outcome": "rejected", "resaved": None, "messages": [],
+                      "software": "EC-Lab 11.72.4", "device_type": "VMP3"}
+            (tmp / "results.jsonl").write_text(json.dumps(result) + "\n")
+            args = mutants.argparse.Namespace(batch=tmp / "batch.jsonl", results=tmp, labels=tmp / "labels.jsonl",
+                                              software="EC-Lab 11.62.9", device="VMP-300 (virtual)",
+                                              observed="2026-12-08", note="")
+            with self.assertRaisesRegex(ValueError, "observed with EC-Lab 11.72.4"):
+                mutants.ingest(args)
+            args.software = "EC-Lab 11.72.4"
+            with self.assertRaisesRegex(ValueError, "observed on VMP3"):
+                mutants.ingest(args)
 
     def test_changed_seed_is_refused(self):
         record = {"id": "d" * 12, "seed": mutants.relative(SEED), "seed_sha256": "0" * 64}

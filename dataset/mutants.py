@@ -331,7 +331,7 @@ def record_label(args):
     check_seed(source)
     label = {k: source[k] for k in ("id", "seed", "seed_sha256", "technique", "name", "row", "key", "column",
                                     "old", "new", "op")}
-    for k in ("stratum", "sampling"):
+    for k in ("stratum", "sampling", "split"):  # a source label pinned to dev stays pinned
         if k in source:
             label[k] = source[k]
     side_effects = []
@@ -378,8 +378,13 @@ def ingest(args):
         if result["outcome"] not in ("accepted", "rejected"):
             print(f"{result['id']}: {result['outcome']} ({result.get('error', '')}), skipped")
             continue
+        if result.get("software", args.software) != args.software:
+            raise ValueError(f"{result['id']}: observed with {result['software']}, not {args.software}")
+        if result.get("device_type", "") not in args.device:
+            raise ValueError(f"{result['id']}: observed on {result['device_type']}, not {args.device}")
         # Lines read "date time   device   text"; keep the text.
-        messages = [re.split(r"\s{3,}", line, maxsplit=2)[-1] for line in result["messages"]]
+        # 11.72 has no Messages box, so its results carry no lines (null).
+        messages = [re.split(r"\s{3,}", line, maxsplit=2)[-1] for line in result["messages"] or []]
         record_label(argparse.Namespace(
             source=args.batch, id=result["id"], outcome=result["outcome"], inactive=False,
             resaved=args.results / result["resaved"] if result["resaved"] else None,

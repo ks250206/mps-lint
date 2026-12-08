@@ -1,5 +1,6 @@
 import MpsLint.Parser
 import MpsLint.Rules.Cccv
+import MpsLint.Rules.Device
 import MpsLint.Rules.EcLabLayout
 import MpsLint.Rules.Linked
 import MpsLint.Rules.ModularControl
@@ -13,16 +14,18 @@ open Rules
 private def checkTechnique (t : Technique) (previous : Array Nat) (doc : Document) : Checks Unit := do
   checkSequenceTable t
   checkEcLabLayout t doc.ecLabRelease doc.software
-  let ecLab1162 := doc.software == .ecLab && doc.ecLabRelease == some (11, 62)
+  let native := doc.nativeRelease?
+  let limit := deviceProfile? doc.device
+  checkDeviceRows limit t
   let size := t.sequenceCount?.getD 1
   match t.name with
-  | "Loop" => checkLoop t previous ecLab1162
+  | "Loop" => checkLoop t previous native.isSome
   | "Wait" => for col in [:size] do checkWait t col previous
   | "CCCV cycling" => for col in [:size] do checkCccv t col
-  | "Modulo Bat" => checkModuloBat t ecLab1162
+  | "Modulo Bat" => checkModuloBat t native limit
   | name =>
     if isModularControl name then checkModularControl t
-    else checkStandard t size ecLab1162
+    else checkStandard t size native limit
 
 def lint (doc : Document) : Array Diagnostic := Id.run do
   let mut result := doc.diagnostics

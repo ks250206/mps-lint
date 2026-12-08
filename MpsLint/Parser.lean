@@ -96,6 +96,8 @@ def parse (bytes : ByteArray) (assumeEcLabRelease : Option (Nat × Nat) := none)
       if decl.isSome then
         doc := { doc with diagnostics := doc.diagnostics.push ⟨line, "MPS-COUNT", "duplicate technique count", .error⟩ }
       else decl := some (line, arg.toNat?)
+    else if let some device := directive? "Device" s then
+      doc := { doc with device := some device }
     else if isEcLab then
       if let some version := softwareRelease? s then
         doc := { doc with ecLabRelease := some version }

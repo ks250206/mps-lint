@@ -4,7 +4,8 @@ EC-Lab must be running in OLE-COM mode, and the comtypes package must be importa
 mutant the script loads the file into one channel with `IEClabExe.LoadSettings`, which modifies
 and accepts the channel's settings, and reads what EC-Lab reports:
 
-- rejected: EC-Lab logs a new line in Messages and leaves the channel in Modify mode;
+- rejected: EC-Lab leaves the channel in Modify mode and logs a line in Messages (11.72 shows the
+  Messages box only after View > Messages; without it `messages` is null);
 - accepted: the channel is back in Read mode, and the script saves the channel's settings with
   EC-Lab's own Experiment > Save Settings As dialog, so `mutants.py ingest` can tell whether
   EC-Lab kept or changed the value.
@@ -19,7 +20,11 @@ results.jsonl and `r-<id>.mps` for each accepted mutant. --restore loads a file 
 at the end.
 
 The script never starts a measurement: it never calls RunChannel, the only menu command it sends is
-Save Settings As, and it refuses a channel whose status is not Stop.
+Save Settings As, and it refuses a channel whose status is not Stop. It reads the window of the
+EC-Lab process that serves COM, and sends the menu command only to releases whose Experiment menu
+was checked (SAVE_SETTINGS_AS).
+
+Each result records the EC-Lab release and the device type, which `mutants.py ingest` checks.
 """
 import argparse
 import ctypes
@@ -29,7 +34,10 @@ import time
 from ctypes import wintypes
 from pathlib import Path
 
-SAVE_SETTINGS_AS = 10  # Experiment menu command id in EC-Lab 11.62; Run is 19 and is never sent.
+# Experiment > Save Settings As command id by release, read from the menu of each release (Run is 19
+# in both and is never sent).
+SAVE_SETTINGS_AS = {"11.62": 10, "11.72": 10}
+SAVE_DIALOG_TITLE = "Save Settings As"
 WM_SETTEXT, WM_GETTEXT, WM_GETTEXTLENGTH = 0x000C, 0x000D, 0x000E
 WM_COMMAND, WM_CLOSE, BM_CLICK = 0x0111, 0x0010, 0x00F5
 STOPPED, DISCONNECTED_FIELD = 0, 31  # MeasureStatus: field 0 is Stop = 0, field 31 is Disconnected = 1
@@ -72,19 +80,52 @@ def pid_of(h):
     return pid.value
 
 
-def main_window():
-    for h in windows():
-        if class_name(h) == "TfVMP" and window_text(h).startswith("EC-Lab"):
-            return h
-    raise RuntimeError("EC-Lab main window not found")
+def server_pid(obj):
+    """PID of the process serving a COM proxy, from its marshaled OBJREF (the IPID holds it)."""
+    import comtypes
+    ole32, kernel32 = ctypes.oledll.ole32, ctypes.windll.kernel32
+    kernel32.GlobalLock.restype = ctypes.c_void_p
+    kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
+    stream = ctypes.POINTER(comtypes.IUnknown)()
+    ole32.CreateStreamOnHGlobal(None, True, ctypes.byref(stream))
+    unknown = obj.QueryInterface(comtypes.IUnknown)
+    ole32.CoMarshalInterface(stream, ctypes.byref(comtypes.IUnknown._iid_), unknown, 0, None, 0)
+    hglobal = ctypes.c_void_p()
+    ole32.GetHGlobalFromStream(stream, ctypes.byref(hglobal))
+    data = ctypes.string_at(kernel32.GlobalLock(hglobal), 64)
+    kernel32.GlobalUnlock(hglobal)
+    if data[:4] != b"MEOW":
+        return None
+    pid = int.from_bytes(data[52:54], "little")
+    return None if pid == 0xFFFF else pid  # only the low 16 bits are kept
+
+
+def main_window(ec):
+    """EC-Lab's main window in the process that serves `ec`."""
+    found = [h for h in windows() if class_name(h) == "TfVMP" and window_text(h).startswith("EC-Lab")]
+    pid = server_pid(ec)
+    if pid is not None:
+        found = [h for h in found if pid_of(h) & 0xFFFF == pid]
+    if len(found) != 1:
+        raise RuntimeError(f"cannot tell which EC-Lab window serves COM ({len(found)} candidates); "
+                           "keep one EC-Lab running")
+    return found[0]
+
+
+def release_of(main):
+    """EC-Lab release from the window title, e.g. "11.72.4" from "EC-Lab V11.72.4 - [...]"."""
+    title = window_text(main)
+    if not title.startswith("EC-Lab V"):
+        raise RuntimeError(f"unexpected EC-Lab title: {title!r}")
+    return title[len("EC-Lab V"):].split(" ")[0]
 
 
 def messages(main):
-    """Text of the Messages box, newest line first."""
+    """Text of the Messages box, newest line first, or None when it is not shown (11.72 default)."""
     box = next((h for h in windows(main)
                 if class_name(h) == "TRichEdit" and class_name(user32.GetParent(h)) == "TPanel"), None)
     if box is None:
-        raise RuntimeError("EC-Lab Messages box not found")
+        return None
     n = user32.SendMessageW(box, WM_GETTEXTLENGTH, 0, 0)
     buf = ctypes.create_unicode_buffer(n + 1)
     user32.SendMessageW(box, WM_GETTEXT, n + 1, buf)
@@ -92,9 +133,20 @@ def messages(main):
 
 
 def new_lines(before, after):
+    if before is None or after is None:
+        return None
     if before and after.endswith(before):
         after = after[: len(after) - len(before)]
     return [line.strip() for line in after.split("\n") if line.strip()]
+
+
+def shown_channel(main):
+    """Channel number in the status bar ("Channel 12"); the mode panel describes this channel."""
+    texts = [window_text(h) for h in windows(main) if class_name(h) == "TStaticText"]
+    numbers = [int(t.split()[1]) for t in texts if t.startswith("Channel ") and t.split()[1].isdigit()]
+    if len(numbers) != 1:
+        raise RuntimeError(f"cannot read the channel in the status bar: {texts}")
+    return numbers[0]
 
 
 def red_share(h):
@@ -123,9 +175,13 @@ def red_share(h):
 
 
 def modify_mode(main):
-    """EC-Lab's status bar shows the channel mode right after a lock icon: red "Modify mode"."""
+    """EC-Lab's status bar shows the channel mode right after a lock icon: red "Modify mode".
+
+    Only visible panels count: for a VMP3 the bar keeps hidden panels (e.g. Floating, Cable) that
+    overlap the visible ones."""
     flow = next(h for h in windows(main) if class_name(h) == "TFlowPanel")
-    panels = sorted((h for h in windows(flow) if user32.GetParent(h) == flow and class_name(h) == "TPanel"),
+    panels = sorted((h for h in windows(flow) if user32.GetParent(h) == flow and class_name(h) == "TPanel"
+                     and user32.IsWindowVisible(h)),
                     key=lambda h: rect_of(h)[0])
     for previous, panel in zip(panels, panels[1:]):
         if rect_of(panel)[0] - rect_of(previous)[2] >= 15:
@@ -143,11 +199,11 @@ def dialog_text(h):
                       and class_name(c) in ("Static", "Button"))
 
 
-def save_settings_as(main, target, timeout=15.0):
+def save_settings_as(main, command, target, timeout=15.0):
     """Save the channel's settings to `target` through EC-Lab's dialog; returns an error or None."""
     if target.exists():
         target.unlink()
-    user32.PostMessageW(main, WM_COMMAND, SAVE_SETTINGS_AS, 0)
+    user32.PostMessageW(main, WM_COMMAND, command, 0)
     end = time.time() + timeout
     dialog = None
     while time.time() < end and dialog is None:
@@ -155,6 +211,9 @@ def save_settings_as(main, target, timeout=15.0):
         dialog = next(iter(dialogs(main)), None)
     if dialog is None:
         return "Save Settings As did not open"
+    if window_text(dialog) != SAVE_DIALOG_TITLE:
+        user32.PostMessageW(dialog, WM_CLOSE, 0, 0)
+        return f"expected the {SAVE_DIALOG_TITLE} dialog, got {window_text(dialog)!r}"
     name_box = next((c for c in windows(dialog) if class_name(c) == "Edit" and user32.IsWindowVisible(c)
                      and class_name(user32.GetParent(c)) == "ComboBox"
                      and class_name(user32.GetParent(user32.GetParent(c))) == "FloatNotifySink"), None)
@@ -199,8 +258,14 @@ def run(args):
     from comtypes.client import CreateObject
 
     ec = CreateObject("EClabCOM.EClabExe")
-    main = main_window()
+    main = main_window(ec)
+    release = release_of(main)
+    command = SAVE_SETTINGS_AS.get(".".join(release.split(".")[:2]))
+    if command is None:
+        raise RuntimeError(f"EC-Lab {release}: check the Experiment menu ids before adding it to SAVE_SETTINGS_AS")
     device, channel = args.device, args.channel - 1
+    device_type = ec.GetDeviceType(device)[0]
+    print(f"EC-Lab {release}, device {device} ({device_type}), channel {args.channel}")
     args.out.mkdir(parents=True, exist_ok=True)
     done = set()
     results_path = args.out / "results.jsonl"
@@ -213,18 +278,22 @@ def run(args):
         before = messages(main)
         returned = ec.LoadSettings(device, channel, str(path.resolve()))
         time.sleep(args.settle)
-        result = {"id": path.stem, "LoadSettings": returned, "messages": new_lines(before, messages(main))}
+        if shown_channel(main) != args.channel:
+            raise RuntimeError(f"EC-Lab shows channel {shown_channel(main)}, not {args.channel}: "
+                               "select that channel in EC-Lab first")
+        result = {"id": path.stem, "software": f"EC-Lab {release}", "device_type": device_type,
+                  "LoadSettings": returned, "messages": new_lines(before, messages(main))}
         if modify_mode(main):
             result.update(outcome="rejected", resaved=None)
         else:
             resaved = f"r-{path.stem}.mps"
-            error = save_settings_as(main, (args.out / resaved).resolve())
+            error = save_settings_as(main, command, (args.out / resaved).resolve())
             result.update(outcome="error" if error else "accepted", resaved=None if error else resaved)
             if error:
                 result["error"] = error
         with results_path.open("a", encoding="utf-8") as f:
             f.write(json.dumps(result, ensure_ascii=False) + "\n")
-        print(f"{result['id']}: {result['outcome']}" + "".join(f"\n  {m}" for m in result["messages"]))
+        print(f"{result['id']}: {result['outcome']}" + "".join(f"\n  {m}" for m in result["messages"] or []))
     if args.restore:
         check_stopped(ec, device, channel)
         ec.LoadSettings(device, channel, str(args.restore.resolve()))

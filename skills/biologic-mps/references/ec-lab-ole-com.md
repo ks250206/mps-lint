@@ -2,6 +2,12 @@
 
 Windows 版 **EC-Lab 11.62.9、オフラインの仮想 VMP-300、CH12** で確認した手順です。Python から EC-Lab に設定を読み込ませ、同じ画面で対象手法を確定し、保存された値を元の MPS と比較します。測定の開始はこの手順に含みません。
 
+EC-Lab 11.72.4 でも同じ手順で動きます。違いは次の3点です。
+
+- Messages 欄は既定で表示されません。**View → Messages** で表示してから読み込みます。
+- 仮想装置は **Config → Virtual Potentiostat…** で追加・変更します。一覧で機種を選び、**Add** で追加、**Modify** で選択中の仮想装置を置き換えます。機種を選ぶと画面の幅が変わり、ボタンの位置もずれるので、押す前に画面を確かめます。
+- 複数の EC-Lab を同時に起動していると、COM がどちらに接続したか画面からはわかりません。検証する版だけを起動します。
+
 **同じ Windows セッションを他の人やエージェントが操作中なら、引き継ぎまで COM 接続も GUI 操作も待ちます。** `LoadSettings` は指定チャンネルの設定を書き換えます。待機中でも、手元のコピーで lint、変異ファイルの生成、過去の保存結果との比較はできます。
 
 ## 1. Windows 側の準備
@@ -66,7 +72,7 @@ load_mps("dataset/vmp300/linked.mps")
 
 **戻り値と確定の成否は別々に記録します。** 過去の変異試験は9件すべてで `LoadSettings = 1` でした。そのうち BCD の両段を充電にした例と、MB の有効な Time 上限を 0 h にした例は確定を拒否されています。この2例は読み込み直後に Messages 欄へ拒否理由が記録され、チャンネルは Modify mode のままでした。[9件の変更内容と観測結果](https://github.com/ks250206/mps-lint/blob/main/dataset/README.md)
 
-多数の変異を確認するときは、手順2〜4を [dataset/ec_lab_native.py](https://github.com/ks250206/mps-lint/blob/main/dataset/ec_lab_native.py) が自動で行います。Messages 欄の新しい行とモード表示で確定の成否を判定し、確定した場合は Save Settings As の画面を操作して再保存します。`RunChannel` は呼ばず、停止中でないチャンネルには読み込みません。使い方は [データセットの説明](https://github.com/ks250206/mps-lint/blob/main/dataset/README.md) にあります。
+多数の変異を確認するときは、手順2〜4を [dataset/ec_lab_native.py](https://github.com/ks250206/mps-lint/blob/main/dataset/ec_lab_native.py) が自動で行います。Messages 欄の新しい行とモード表示で確定の成否を判定し、確定した場合は Save Settings As の画面を操作して再保存します。COM が接続した EC-Lab の画面を選び、各ファイルの前にステータスバーのチャンネル番号を確かめます。`RunChannel` は呼ばず、停止中でないチャンネルには読み込みません。使い方は [データセットの説明](https://github.com/ks250206/mps-lint/blob/main/dataset/README.md) にあります。
 
 ## 4. 保存結果を比較し、lint の診断と照合する
 

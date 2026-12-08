@@ -21,6 +21,8 @@
 
 2026年12月8日、Windows 版 EC-Lab 11.62.9 の仮想 VMP-300 で、12件の単独ファイルと連結ファイルをそれぞれ OLE-COM の `IEClabExe.LoadSettings` に渡しました。13件とも戻り値は `1` でした。連結ファイルを EC-Lab の **Save Settings As** で再保存し、13の手法名、342行のラベルと順序、568個のパラメーター値を照合しました。数値と時間の表記差を正規化すると全件一致しました。検証範囲はオフラインでの設定読み込みと再保存です。
 
+同じ日に、同じ13件を EC-Lab 11.72.4 の仮想 VMP-300 と仮想 VMP3 にも読み込みました。どちらでも13件とも確定されました。11.72.4 で再保存した連結ファイルは、バージョン行（`v11.72`）とファイルパスを除いて 11.62.9 の再保存と同一でした。仮想 VMP3 の再保存も手法部分は同一で、ヘッダーだけが違いました（`Device : VMP3`、`CE vs. WE compliance from -10 V to 10 V` の行が加わり、`Ewe,I filtering`・`Channel : Floating`・`Cable` の行がない）。
+
 リポジトリのルートで以下を実行すると、全ファイルを再検査できます。`lake test` では、単独手法と連結版の各行・各列の一致、Loop の戻り先と回数も照合します。
 
 ```sh
@@ -72,6 +74,8 @@ python3 dataset/mutation_pilot.py score .lake/build/bin/mps-lint --criterion pre
 | --- | --- |
 | [catalog/vmp300-linked.jsonl](catalog/vmp300-linked.jsonl) | 568セルに対する2660変異。各変異に、作成時の linter の判定（エラー・警告・通過）と元ファイルの SHA-256 を保存する。この判定は抽出の層の定義なので、ラベルを付け始めた後は作り直さない |
 | [labels/ec-lab-11.62.9-vmp300.jsonl](labels/ec-lab-11.62.9-vmp300.jsonl) | EC-Lab の観測結果。上の9例（`split: dev`）、層別抽出した12例（batch1）、holdout から無作為抽出した60例（batch2） |
+| [labels/ec-lab-11.72.4-vmp300.jsonl](labels/ec-lab-11.72.4-vmp300.jsonl) | 上の81例を EC-Lab 11.72.4 の仮想 VMP-300 で確認し直した結果 |
+| [labels/ec-lab-11.72.4-vmp3.jsonl](labels/ec-lab-11.72.4-vmp3.jsonl) | 同じ81例（VMP-300 の元ファイルの変異）を 11.72.4 の仮想 VMP3 のチャンネルに読み込んだ結果。`score` は元ファイルのヘッダーどおり VMP-300 として検査するので、VMP3 の規則の評価には使えない |
 | [ec_lab_native.py](ec_lab_native.py) | Windows で EC-Lab に変異を読み込ませ、確定の成否と再保存ファイルを集める |
 
 どのセルにも空欄と `abc` を入れます。それ以外の変異は元の値の種類で決まります。数値なら `0`、符号反転、`99999`、`+` 付き、小数点のコンマ化です。時間なら `0:00:00.000`、`0:60:00.000`、`999:00:00.000`、単位なら同じ次元の別単位と別次元の単位を使います。その他の値は、同じ行名で使われている別の値と入れ替えます。変異の ID は、元ファイル、手法番号、行番号、列、新しい値から決まります。ID のハッシュで約30%を保留用（holdout）に割り当て、残りを開発用（dev）とします。
@@ -110,7 +114,7 @@ python3 dataset/mutants.py materialize batch.jsonl mutants/
 python dataset\ec_lab_native.py mutants out --channel 12 --restore dataset\vmp300\linked.mps
 ```
 
-各変異を OLE COM の `LoadSettings` でチャンネルに読み込みます。`LoadSettings` は読み込みと確定を続けて行い、拒否した設定にも `1` を返します。そこでスクリプトは EC-Lab の画面表示で判定します。Messages 欄に新しい行が増え、ステータスバーが赤い **Modify mode** のままなら `rejected` です。**Read mode** に戻れば確定済みです。この場合は **Experiment → Save Settings As** の画面を操作して `out/r-<id>.mps` に再保存します。OLE COM には設定を保存する関数がないためです。Messages 欄の新しい行は `out/results.jsonl` に残します。OLECOM モードの EC-Lab は確認の問い（例: `Force dt1 (s) to 0 and continue ?`）に自動で YES と答えます。こうした補正は再保存値の違いとして `corrected` になります。最後に `--restore` のファイルを読み込み直します。
+各変異を OLE COM の `LoadSettings` でチャンネルに読み込みます。`LoadSettings` は読み込みと確定を続けて行い、拒否した設定にも `1` を返します。そこでスクリプトは EC-Lab の画面表示で判定します。Messages 欄に新しい行が増え、ステータスバーが赤い **Modify mode** のままなら `rejected` です。**Read mode** に戻れば確定済みです。この場合は **Experiment → Save Settings As** の画面を操作して `out/r-<id>.mps` に再保存します。OLE COM には設定を保存する関数がないためです。Messages 欄の新しい行は `out/results.jsonl` に残します。11.72 は既定で Messages 欄を表示しません。**View → Messages** で表示すると行を読みます。表示しない場合 `messages` は `null` になり、判定はモード表示だけで行います。モード表示は、ステータスバーの鍵アイコンの直後にある表示中のパネルです。VMP3 のステータスバーには非表示のパネル（`Floating`・`Cable` など）が重なって残っているため、表示中のパネルだけを見ます。読み込みのたびに、ステータスバーのチャンネル番号が `--channel` と一致することも確かめます。OLECOM モードの EC-Lab は確認の問い（例: `Force dt1 (s) to 0 and continue ?`）に自動で YES と答えます。こうした補正は再保存値の違いとして `corrected` になります。最後に `--restore` のファイルを読み込み直します。
 
 スクリプトは測定を開始しません。`RunChannel` は呼ばず、送るメニュー命令は Save Settings As だけです。`RunChannel` は測定を開始し、OLECOM モード中は確認画面にも自動で YES と答えます。OLE COM の `MeasureStatus` で、チャンネルが未接続か停止中であることを各変異の前に確かめます。それ以外の状態なら止まります。
 
@@ -174,3 +178,37 @@ EC-Lab が拒否するか値を変える変異のうち、linter が警告以上
 
 `inactive` は自動では判定しません。そのため `corrected` には、有効な設定で使われない欄の変化も含まれている可能性があります。拒否は6件しかないため、`accept` の再現率の区間は広くなっています。
 
+### EC-Lab 11.72.4 での再確認（2026年12月8日）
+
+ラベル付きの81例（パイロット9例、batch1、batch2）を、EC-Lab 11.72.4 の仮想 VMP-300 で `ec_lab_native.py` を使って読み込み直しました。確定の成否、保存値、対象以外で変わったセルは81例すべてで 11.62.9 と一致しました。違いは記録上の2点だけです。パイロットの OCV の例は、11.62.9 のラベルでは手入力の `0:06:30.000`、11.72.4 では保存ファイルどおりの `0:06:30.0000` です（11.62.9 の再保存も `0:06:30.0000`）。無効な Time 上限の例は、どちらも `--inactive` で記録しました。この一致から、linter は 11.72 にも 11.62 の行順と補正の警告を適用します。採点結果は 11.62.9 のラベルと同じです。
+
+```sh
+python3 dataset/mutants.py materialize dataset/labels/ec-lab-11.62.9-vmp300.jsonl all81/
+python3 dataset/mutants.py ingest dataset/labels/ec-lab-11.62.9-vmp300.jsonl out \
+  --labels dataset/labels/ec-lab-11.72.4-vmp300.jsonl \
+  --software "EC-Lab 11.72.4" --device "VMP-300 (virtual)" --observed 2026-12-08
+```
+
+`record` と `ingest` は、元のラベルの `split: dev` を引き継ぎます。
+
+同じ81例を仮想 VMP3 で読み込むと、dev の9例は VMP-300 と同じ結果でした。holdout の72例では71例が一致し、1例が違いました。この1例は規則づくりに使わないよう、内容を見ていません。
+
+## 機種別の上限（VMP3・VMP-300）
+
+EC-Lab 11.72.4 の仮想 VMP-300 と仮想 VMP3 に、[peis](vmp300/peis.mps)・[geis](vmp300/geis.mps)・[mb](vmp300/mb.mps)・[cp](vmp300/cp.mps) の1セルを変えた手作りの例を読み込みました。すべて確定され、測定は開始していません。
+
+| 変更 | 仮想 VMP-300 | 仮想 VMP3 |
+| --- | --- | --- |
+| PEIS の `fi` 1.5・7・7.5・10 MHz、`ff` 1.5 MHz、GEIS の `fi` 1.5・7.5 MHz、MB 内 PEIS の開始周波数 1.5・7.5 MHz | すべて保持 | `fi (1.500 MHz) must be <= 1.000 MHz ! Set fi to 1.000 MHz and continue ?` などの確認が出て、1.000 MHz で保存 |
+| PEIS の `fi` 1 MHz・1000 kHz | 保持 | 保持 |
+| PEIS の `fi` 1001 kHz | 保持 | 確認なしで保持 |
+| CP の `Bandwidth` 7 | 保持 | 保持 |
+| CP の `Bandwidth` 8・9 | 保持 | `bandwidth 8 is not available and will be replaced by 7 !` などの通知が出て 7 |
+| CP の `Bandwidth` 10 | 通知が出て 9 | 通知が出て 7 |
+| CP の `I Range` 100 nA・10 nA | アナログフィルターがないため確定を拒否 | `shunt 100 nA is not available and will be replaced by 10 mA !` などの通知が出て 10 mA |
+| CP の `I Range` 1 A・100 mA | 保持 | 保持 |
+| CP の `I Range` 10 A・400 mA（存在しないレンジ） | 通知が出て 10 mA | 通知が出て 10 mA |
+| CP の `I Range` 1 nA | 通知なしで 100 uA | 通知なしで 100 uA |
+| CP の `E range` ±10 V・±20 V | 通知なしで ±5 V | 通知なしで ±5 V |
+
+linter は、ヘッダーの `Device` が `VMP3` か `VMP-300` のとき、機種で違った項目を警告します（`EIS-FREQ-MAX`・`DEVICE-BANDWIDTH`・`DEVICE-I-RANGE`）。周波数は単位を換算して比べるため、EC-Lab が見逃した 1001 kHz も VMP3 では警告します。両機種で同じだった項目（存在しないレンジ、`E range`）と、VMP-300 の低電流レンジに必要なフィルター設定は検査していません。Lean のテスト（`MpsLintTests/Device.lean`）が上表の各例を検査します。

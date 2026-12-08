@@ -2,8 +2,9 @@ import MpsLint.Rules.Fields
 
 namespace MpsLint.Rules
 
-def checkLoop (t : Technique) (previous : Array Nat) (ecLab1162 : Bool := false) : Checks Unit := do
-  let dest ← natural t "goto Ne" 0 (allowPlus := ecLab1162)
+/-- `allowPlus`: natively checked releases keep a "+12" target. -/
+def checkLoop (t : Technique) (previous : Array Nat) (allowPlus : Bool := false) : Checks Unit := do
+  let dest ← natural t "goto Ne" 0 (allowPlus := allowPlus)
   if let some n := dest then
     if !previous.contains n then
       report (t.row? "goto Ne").get!.line "MPS-TECH-TARGET" "goto Ne must identify an earlier technique"

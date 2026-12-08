@@ -22,7 +22,7 @@ private def checkKnownLayout (t : Technique) (minor : Nat) : Checks Unit := do
     checkRowOrder t start ["dxM", "delta SoC (%)", "tR (h:m:s)"] "GCPL-LAYOUT" release
   if t.name == "Modulo Bat" then
     let some start := t.rows.findIdx? (·.key == "lim_nb") | return
-    let extra := if minor == 62 then ["Qprev_pct"] else []
+    let extra := if minor ≥ 62 then ["Qprev_pct"] else []
     let mut keys := ["lim_nb"]
     for kind in ["lim", "rec"] do
       if kind == "rec" then keys := keys ++ ["rec_nb"]
@@ -35,7 +35,10 @@ private def checkKnownLayout (t : Technique) (minor : Nat) : Checks Unit := do
           keys := keys ++ fields.map (stem ++ ·)
     checkRowOrder t start keys "MB-LAYOUT" release
 
-/-- Check rows whose position differs across the two known EC-Lab file layouts,
+/-- Releases with a known row layout; 11.62 and 11.72 save the same rows. -/
+def layoutReleases : List (Nat × Nat) := [(11, 50), (11, 62), (11, 72)]
+
+/-- Check rows whose position differs across the known EC-Lab file layouts,
     and say so when the file's software or release has no known layout. -/
 def checkEcLabLayout (t : Technique) (version : Option (Nat × Nat)) (software : Software := .ecLab) :
     Checks Unit := do
@@ -45,9 +48,9 @@ def checkEcLabLayout (t : Technique) (version : Option (Nat × Nat)) (software :
   match software, version with
   | .unknown, _ => pure ()  -- The header itself is reported.
   | .btLab, _ => skip "in BT-Lab files"
-  | .ecLab, none => skip "without an EC-Lab version; pass --assume-ec-lab=11.50 or 11.62"
+  | .ecLab, none => skip "without an EC-Lab version; pass --assume-ec-lab=11.50, 11.62 or 11.72"
   | .ecLab, some (major, minor) =>
-    if major == 11 && (minor == 50 || minor == 62) then checkKnownLayout t minor
-    else skip s!"for EC-Lab {major}.{minor}; supported releases are 11.50 and 11.62"
+    if layoutReleases.contains (major, minor) then checkKnownLayout t minor
+    else skip s!"for EC-Lab {major}.{minor}; supported releases are 11.50, 11.62 and 11.72"
 
 end MpsLint.Rules
