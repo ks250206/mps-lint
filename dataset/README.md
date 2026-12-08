@@ -76,6 +76,10 @@ python3 dataset/mutation_pilot.py score .lake/build/bin/mps-lint --criterion pre
 | [labels/ec-lab-11.62.9-vmp300.jsonl](labels/ec-lab-11.62.9-vmp300.jsonl) | EC-Lab の観測結果。上の9例（`split: dev`）、層別抽出した12例（batch1）、holdout から無作為抽出した60例（batch2） |
 | [labels/ec-lab-11.72.4-vmp300.jsonl](labels/ec-lab-11.72.4-vmp300.jsonl) | 上の81例を EC-Lab 11.72.4 の仮想 VMP-300 で確認し直した結果 |
 | [labels/ec-lab-11.72.4-vmp3.jsonl](labels/ec-lab-11.72.4-vmp3.jsonl) | 同じ81例（VMP-300 の元ファイルの変異）を 11.72.4 の仮想 VMP3 のチャンネルに読み込んだ結果。`score` は元ファイルのヘッダーどおり VMP-300 として検査するので、VMP3 の規則の評価には使えない |
+| [labels/ec-lab-11.62.9-vmp3.jsonl](labels/ec-lab-11.62.9-vmp3.jsonl) | 同じ81例を 11.62.9 の仮想 VMP3 のチャンネルに読み込んだ結果。11.72.4 の VMP3 と81例すべて一致 |
+| [ec-lab-11.50/vmp300-linked.mps](ec-lab-11.50/vmp300-linked.mps)・[ec-lab-11.50/vmp3-linked.mps](ec-lab-11.50/vmp3-linked.mps) | EC-Lab 11.50 用の元ファイル。[vmp300/linked.mps](vmp300/linked.mps) から MB の `lim1_Qprev_pct` 行を除き、バージョン行を `v11.50`、`Device` をそれぞれの機種にしたもの |
+| [labels/ec-lab-11.50-vmp300.jsonl](labels/ec-lab-11.50-vmp300.jsonl) | 81例を 11.50 の VMP-300 用の元ファイルに移し（`port`）、11.50 の仮想 VMP-300 で読み込んだ結果 |
+| [labels/ec-lab-11.50-vmp3.jsonl](labels/ec-lab-11.50-vmp3.jsonl) | 81例を 11.50 の VMP3 用の元ファイルに移し、11.50 の仮想 VMP3 で読み込んだ結果。ヘッダーが VMP3 なので、`score` で VMP3 の規則も評価できる |
 | [ec_lab_native.py](ec_lab_native.py) | Windows で EC-Lab に変異を読み込ませ、確定の成否と再保存ファイルを集める |
 
 どのセルにも空欄と `abc` を入れます。それ以外の変異は元の値の種類で決まります。数値なら `0`、符号反転、`99999`、`+` 付き、小数点のコンマ化です。時間なら `0:00:00.000`、`0:60:00.000`、`999:00:00.000`、単位なら同じ次元の別単位と別次元の単位を使います。その他の値は、同じ行名で使われている別の値と入れ替えます。変異の ID は、元ファイル、手法番号、行番号、列、新しい値から決まります。ID のハッシュで約30%を保留用（holdout）に割り当て、残りを開発用（dev）とします。
@@ -191,15 +195,43 @@ python3 dataset/mutants.py ingest dataset/labels/ec-lab-11.62.9-vmp300.jsonl out
 
 `record` と `ingest` は、元のラベルの `split: dev` を引き継ぎます。
 
-同じ81例を仮想 VMP3 で読み込むと、dev の9例は VMP-300 と同じ結果でした。holdout の72例では71例が一致し、1例が違いました。この1例は規則づくりに使わないよう、内容を見ていません。
+同じ81例を仮想 VMP3 で読み込むと、dev の19例はすべて VMP-300 と同じ結果でした。holdout の62例では61例が一致し、1例が違いました。この1例は規則づくりに使わないよう、内容を見ていません。
+
+### EC-Lab 11.62.9 の VMP3 と EC-Lab 11.50（2026年12月8日）
+
+同じ81例を、EC-Lab 11.62.9 の仮想 VMP3 で読み込みました。81例すべてで、確定の成否と保存値が 11.72.4 の VMP3 と一致しました。11.62 と 11.72 は、ヘッダーの `Device` がチャンネルの機種と違うファイルも読み込みます。
+
+EC-Lab 11.50 は、11.62・11.72 と次の点で違いました。
+
+- ヘッダーの `Device` がチャンネルの機種と違うファイルは読み込みません。`LoadSettings` が `0` を返し、チャンネルの設定は変わりません。`ec_lab_native.py` はこの結果を `not_loaded` とし、`ingest` は取り込みません。
+- 11.62 形式の MB 制限スロット（`lim1_Qprev_pct` 行）を含むファイルは、読み込みますが確定を拒否します。linter はこのファイルに `MB-LAYOUT` を出します。バージョン行は影響しません。11.50 形式の行のまま `v11.62` と書いたファイルは確定されました。
+- 時間を `0:05:0.0000` のように保存します。採点では同値な表記として扱います。
+- スクリプトは Messages 欄の行を読めませんでした。確定の成否はステータスバーのモード表示で判定しています。
+
+そこで、11.62 の元ファイルから 11.50 用の元ファイルを機種ごとに作り、ラベル付きの変異を `port` で移しました。
+
+```sh
+python3 dataset/mutants.py port dataset/labels/ec-lab-11.62.9-vmp300.jsonl \
+  dataset/ec-lab-11.50/vmp300-linked.mps port-1150-vmp300.jsonl
+python3 dataset/mutants.py materialize port-1150-vmp300.jsonl p1150v300/
+```
+
+`port` は、移し先の元ファイルで同じ手法番号・行名・列のセルを探します。同じ行名が1つの手法に複数ある場合（CV の `vs.`）は、出現順で対応させます。移し先にない行（`lim1_Qprev_pct`）の変異は飛ばします。元の値が一致しない場合は止まります。移した変異には新しい ID と移し先の SHA-256 が付き、元のラベルの `split` を引き継ぎ、`ported_from` に元の ID を残します。今回の81例には飛ばす変異がありませんでした。
+
+11.50 の仮想 VMP-300 では、81例すべてで確定の成否と保存値が 11.62.9 の VMP-300 と一致しました。11.50 の仮想 VMP3 では、81例すべてが 11.72.4 の VMP3 と一致しました。VMP3 と VMP-300 で結果が違う holdout の1例は、3つの版で同じでした。無効な Time 上限のパイロット例は、どちらも `--inactive` で記録しています。
+
+この一致から、linter は 11.50 のファイルにも 11.62 と同じ補正の警告と Loop の `+12` の扱いを適用します。11.50 の VMP-300 のラベルの採点結果は、11.62.9 のラベルと同じです。11.50 の VMP3 のラベルは VMP3 のヘッダーで検査されます。holdout の `preserve` 基準は TP 12・FP 4・FN 24・TN 22 で、VMP-300 のラベルより TP が1件多くなりました。目録は 11.62 の元ファイルから作ったため、移したラベルは目録全体の推定には使いません（`--catalog` を付けても対象外になります）。
+
+データセットの13件は、11.62.9 の仮想 VMP3 で13件とも確定されました。11.50 の仮想 VMP3 では、MB の `lim1_Qprev_pct` 行を除き、バージョン行と `Device` を書き換えた13件が確定されました。11.50 の VMP-300 では、この13件を確かめていません。VMP3 で [mb](vmp300/mb.mps) を再保存すると、11.50・11.62.9 とも `ctrl_TO_t_unit` が `s` から `d` になり、2列目の `ctrl4_val`・`ctrl5_val` が空欄になりました。この MB のタイムアウトは 0 なので、設定は変わりません。
 
 ## 機種別の上限（VMP3・VMP-300）
 
-EC-Lab 11.72.4 の仮想 VMP-300 と仮想 VMP3 に、[peis](vmp300/peis.mps)・[geis](vmp300/geis.mps)・[mb](vmp300/mb.mps)・[cp](vmp300/cp.mps) の1セルを変えた手作りの例を読み込みました。すべて確定され、測定は開始していません。
+EC-Lab 11.72.4・11.62.9・11.50 の仮想 VMP-300 と仮想 VMP3 に、[peis](vmp300/peis.mps)・[geis](vmp300/geis.mps)・[mb](vmp300/mb.mps)・[cp](vmp300/cp.mps) の1セルを変えた手作りの例を読み込みました。11.50 では、11.50 用に書き換えた同じ例を使いました。拒否と書いた例のほかはすべて確定され、測定は開始していません。結果は3つの版で同じでした。違いは VMP-300 の EIS の上限だけです。確認や通知の文面は 11.72.4 と 11.62.9 のものです。11.50 では Messages 欄の行を読めませんでした。
 
 | 変更 | 仮想 VMP-300 | 仮想 VMP3 |
 | --- | --- | --- |
-| PEIS の `fi` 1.5・7・7.5・10 MHz、`ff` 1.5 MHz、GEIS の `fi` 1.5・7.5 MHz、MB 内 PEIS の開始周波数 1.5・7.5 MHz | すべて保持 | `fi (1.500 MHz) must be <= 1.000 MHz ! Set fi to 1.000 MHz and continue ?` などの確認が出て、1.000 MHz で保存 |
+| PEIS の `fi` 1.5・7 MHz、`ff` 1.5 MHz、GEIS の `fi` 1.5 MHz、MB 内 PEIS の開始周波数 1.5 MHz | 保持 | `fi (1.500 MHz) must be <= 1.000 MHz ! Set fi to 1.000 MHz and continue ?` などの確認が出て、1.000 MHz で保存 |
+| PEIS の `fi` 7.5・10 MHz、GEIS の `fi` 7.5 MHz、MB 内 PEIS の開始周波数 7.5 MHz | 11.72.4 は保持。11.50・11.62.9 は 7.000 MHz で保存（11.62.9 は `fi (7.500 MHz) must be <= 7.000 MHz ! Set fi to 7.000 MHz and continue ?` などの確認） | 確認が出て、1.000 MHz で保存 |
 | PEIS の `fi` 1 MHz・1000 kHz | 保持 | 保持 |
 | PEIS の `fi` 1001 kHz | 保持 | 確認なしで保持 |
 | CP の `Bandwidth` 7 | 保持 | 保持 |
@@ -211,4 +243,4 @@ EC-Lab 11.72.4 の仮想 VMP-300 と仮想 VMP3 に、[peis](vmp300/peis.mps)・
 | CP の `I Range` 1 nA | 通知なしで 100 uA | 通知なしで 100 uA |
 | CP の `E range` ±10 V・±20 V | 通知なしで ±5 V | 通知なしで ±5 V |
 
-linter は、ヘッダーの `Device` が `VMP3` か `VMP-300` のとき、機種で違った項目を警告します（`EIS-FREQ-MAX`・`DEVICE-BANDWIDTH`・`DEVICE-I-RANGE`）。周波数は単位を換算して比べるため、EC-Lab が見逃した 1001 kHz も VMP3 では警告します。両機種で同じだった項目（存在しないレンジ、`E range`）と、VMP-300 の低電流レンジに必要なフィルター設定は検査していません。Lean のテスト（`MpsLintTests/Device.lean`）が上表の各例を検査します。
+linter は、ヘッダーの `Device` が `VMP3` か `VMP-300` のとき、機種で違った項目を警告します（`EIS-FREQ-MAX`・`DEVICE-BANDWIDTH`・`DEVICE-I-RANGE`）。VMP-300 の 7 MHz の上限は、バージョン行が 11.50・11.62 のファイルだけに適用します。周波数は単位を換算して比べるため、EC-Lab が見逃した 1001 kHz も VMP3 では警告します。両機種で同じだった項目（存在しないレンジ、`E range`）と、VMP-300 の低電流レンジに必要なフィルター設定は検査していません。Lean のテスト（`MpsLintTests/Device.lean`）が上表の各例を検査します。

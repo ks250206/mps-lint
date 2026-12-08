@@ -1,6 +1,7 @@
 """Checks for the mutant catalog, sampling and scoring arithmetic. Run: python3 -m unittest discover dataset"""
 import sys
 import unittest
+from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -182,6 +183,8 @@ class IngestTests(unittest.TestCase):
                 {"id": "b" * 12, "outcome": "rejected", "resaved": None,
                  "messages": ["12/08/26 16:39:08   VMP-300-virtual   Time limit cannot be negative or null !"]},
                 {"id": "c" * 12, "outcome": "error", "resaved": None, "messages": [], "error": "timed out"},
+                # EC-Lab 11.50 did not read the file (LoadSettings returned 0).
+                {"id": "c" * 12, "outcome": "not_loaded", "resaved": None, "messages": []},
                 # EC-Lab 11.72 without its Messages box shown: no lines were read.
                 {"id": "d" * 12, "outcome": "rejected", "resaved": None, "messages": None},
             ]
@@ -225,6 +228,49 @@ class IngestTests(unittest.TestCase):
             mutants.check_seed(record)
         with self.assertRaisesRegex(ValueError, "no seed_sha256"):
             mutants.check_seed({"id": "e" * 12, "seed": mutants.relative(SEED)})
+
+
+class PortTests(unittest.TestCase):
+    SEED_1150 = mutants.ROOT / "dataset" / "ec-lab-11.50" / "vmp3-linked.mps"
+
+    def label(self, cells, key, column=0, occurrence=0, new="abc", **extra):
+        """A label on the `occurrence`-th row named `key` of the first technique that has that many."""
+        rows = defaultdict(list)
+        for c in cells:
+            if c.key == key and c.column == column:
+                rows[c.technique].append(c)
+        cell = next(found[occurrence] for _, found in sorted(rows.items()) if len(found) > occurrence)
+        seed = mutants.relative(SEED)
+        return dict({"id": mutants.mutant_id(seed, cell.technique, cell.row, cell.column, new), "seed": seed,
+                     "seed_sha256": mutants.seed_digest(seed), "technique": cell.technique, "name": cell.name,
+                     "row": cell.row, "key": cell.key, "column": cell.column, "old": cell.value, "new": new,
+                     "op": "text"}, **extra)
+
+    def test_mutations_follow_their_keys(self):
+        import tempfile
+
+        _, cells = mutants.read_seed(SEED)
+        _, target = mutants.read_seed(self.SEED_1150)
+        labels = [
+            self.label(cells, "lim1_action", column=1, split="dev"),  # one row up: 11.50 has no Qprev_pct
+            self.label(cells, "vs.", occurrence=1),  # CV saves several "vs." rows
+            self.label(cells, "lim1_Qprev_pct", column=1),  # 11.50 has no such row
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "port.jsonl"
+            mutants.write_jsonl(Path(tmp) / "labels.jsonl", labels)
+            mutants.port(Path(tmp) / "labels.jsonl", self.SEED_1150, out)
+            ported = mutants.read_jsonl(out)
+        self.assertEqual([r["ported_from"] for r in ported], [labels[0]["id"], labels[1]["id"]])
+        action, vs = ported
+        self.assertEqual((action["row"], action["key"], action["split"]), (labels[0]["row"] - 1, "lim1_action", "dev"))
+        self.assertEqual(vs["split"], mutants.split_of(labels[1]))
+        self.assertEqual(vs["row"], [c.row for c in target if c.key == "vs." and c.technique == vs["technique"]][1])
+        for record in ported:
+            self.assertEqual(mutants.find_cell(target, record).value, record["old"])
+            self.assertEqual(record["seed"], mutants.relative(self.SEED_1150))
+            self.assertEqual(record["id"], mutants.mutant_id(record["seed"], record["technique"], record["row"],
+                                                             record["column"], record["new"]))
 
 
 if __name__ == "__main__":

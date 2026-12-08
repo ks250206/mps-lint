@@ -307,6 +307,49 @@ def sample(catalog_path, label_paths, n, seed, out, split=None):
     print(f"sampled {len(chosen)} mutants from {len(groups)} strata into {out}")
 
 
+def port(label_path, seed_path, out):
+    """Carry labeled mutations over to another seed, such as the same settings in an older release's
+    layout or for another device: the same technique, key, column and new value, at the row where
+    that seed keeps the key. Keys the seed lacks are skipped. Each record keeps the split of its
+    source label, so held-out mutations stay held out, and names it in ported_from."""
+    seed = relative(seed_path)
+    digest = seed_digest(seed)
+
+    def places(cells):
+        """Cells by technique, key and column; a key that repeats (CV's "vs.") keeps its order."""
+        found = defaultdict(list)
+        for cell in sorted(cells, key=lambda c: (c.technique, c.row)):
+            found[(cell.technique, cell.key, cell.column)].append(cell)
+        return found
+
+    target = places(read_seed(seed_path)[1])
+    sources = {}
+    records, skipped = [], []
+    for label in read_jsonl(label_path):
+        check_seed(label)
+        if label["seed"] not in sources:
+            sources[label["seed"]] = places(read_seed(ROOT / label["seed"])[1])
+        place = (label["technique"], label["key"], label["column"])
+        rows = [c.row for c in sources[label["seed"]][place]]
+        found = target.get(place, [])
+        if not found:
+            skipped.append(label["id"])
+            continue
+        if len(found) != len(rows) or found[0].name != label["name"]:
+            raise ValueError(f"{label['id']}: {seed} keeps {label['key']} of technique {label['technique']} differently")
+        cell = found[rows.index(label["row"])]
+        if normalize(cell.value) != normalize(label["old"]):
+            raise ValueError(f"{label['id']}: {seed} has {cell.value!r} at {label['key']}, not {label['old']!r}")
+        records.append({
+            "id": mutant_id(seed, cell.technique, cell.row, cell.column, label["new"]),
+            "seed": seed, "seed_sha256": digest, "technique": cell.technique, "name": cell.name, "row": cell.row,
+            "key": cell.key, "column": cell.column, "old": cell.value, "new": label["new"], "op": label["op"],
+            "split": split_of(label), "ported_from": label["id"],
+        })
+    write_jsonl(out, records)
+    print(f"ported {len(records)} mutants to {seed}" + (f"; skipped {', '.join(skipped)}" if skipped else ""))
+
+
 def materialize(batch_path, folder):
     folder.mkdir(parents=True, exist_ok=False)
     seeds = {}
@@ -331,7 +374,7 @@ def record_label(args):
     check_seed(source)
     label = {k: source[k] for k in ("id", "seed", "seed_sha256", "technique", "name", "row", "key", "column",
                                     "old", "new", "op")}
-    for k in ("stratum", "sampling", "split"):  # a source label pinned to dev stays pinned
+    for k in ("stratum", "sampling", "split", "ported_from"):  # a source label pinned to dev stays pinned
         if k in source:
             label[k] = source[k]
     side_effects = []
@@ -557,6 +600,10 @@ def main():
     p.add_argument("--labels", type=Path, nargs="*", default=[])
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--split", choices=("dev", "holdout"), help="draw only from this split")
+    p = modes.add_parser("port", help="carry labeled mutations over to another seed with the same techniques")
+    p.add_argument("labels", type=Path, help="labels whose mutations to carry over")
+    p.add_argument("seed", type=Path, help="seed in another release's layout or for another device")
+    p.add_argument("out", type=Path, help="batch to write, for materialize and ingest")
     p = modes.add_parser("materialize", help="write a batch's mutant files and manifest.tsv")
     p.add_argument("batch", type=Path)
     p.add_argument("folder", type=Path)
@@ -593,6 +640,8 @@ def main():
             catalog(args.seed, args.linter.resolve(), args.out)
         elif args.mode == "sample":
             sample(args.catalog, args.labels, args.n, args.seed, args.out, args.split)
+        elif args.mode == "port":
+            port(args.labels, args.seed, args.out)
         elif args.mode == "materialize":
             materialize(args.batch, args.folder)
         elif args.mode == "record":

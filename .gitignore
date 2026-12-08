@@ -16,6 +16,8 @@ refs/
 !/dataset/vmp300/mp.mps
 !/dataset/vmp300/mb.mps
 !/dataset/vmp300/linked.mps
+!/dataset/ec-lab-11.50/vmp300-linked.mps
+!/dataset/ec-lab-11.50/vmp3-linked.mps
 mpslists*.txt
 .lake/
 .DS_Store
