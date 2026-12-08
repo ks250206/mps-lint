@@ -20,6 +20,22 @@ private def checkSlots (t : Technique) (col size : Nat) (kind : String) : Checks
       if action.map (·.toLower) == some "goto sequence" then
         sequenceTarget t (stem ++ "_seq") col size
 
+/-- CC-CV current, transition potential and CV cutoff belong to the same MB column. -/
+private def checkCcCv (t : Technique) (col : Nat) : Checks Unit := do
+  match ← requiredCell t "Apply I/C" col with
+  | some "I" =>
+    numberCell t "ctrl1_val" col
+    requiredUnit t "ctrl1_val_unit" col "MB-UNIT" isCurrentUnit
+  | some "C / N" | some "C x N" => numberCell t "N" col (positive := true)
+  | some _ => report (t.row? "Apply I/C").get!.line "MB-BASIS" s!"expected I, C / N or C x N at Ns {col}"
+  | none => pure ()
+  numberCell t "ctrl2_val" col
+  requiredUnit t "ctrl2_val_unit" col "MB-UNIT" (["V", "mV"].contains ·)
+  if let some cutoff ← requiredCell t "ctrl3_val" col then
+    unless (decimalSign? cutoff).any (· ≥ 0) do
+      report (t.row? "ctrl3_val").get!.line "MPS-QUANTITY" s!"expected a nonnegative cutoff current at Ns {col}"
+  requiredUnit t "ctrl3_val_unit" col "MB-UNIT" isCurrentUnit
+
 private def checkColumns (t : Technique) (size : Nat) : Checks Unit := do
   for col in [:size] do
     let mode ← requiredCell t "ctrl_type" col
@@ -27,6 +43,7 @@ private def checkColumns (t : Technique) (size : Nat) : Checks Unit := do
     | some "Loop" =>
       discard <| natural t "ctrl_repeat" col
       sequenceTarget t "ctrl_seq" col size (backward := true)
+    | some "CC-CV" => checkCcCv t col
     | some "CV" => quantity t "ctrl1_val" "ctrl1_val_unit" col
     | some "CC" =>
       -- In C-rate mode the current is defined relative to capacity.

@@ -2,19 +2,10 @@ import MpsLint.Rules.Sequences
 
 namespace MpsLint.Rules
 
-private def isCurrentUnit (s : String) : Bool :=
-  ["A", "mA", "µA", "μA", "uA", "nA", "pA", "fA"].contains s
-
 private def isRateUnit (numerator : String → Bool) (s : String) : Bool :=
   match s.splitOn "/" with
   | [unit, time] => numerator unit && ["ms", "s", "mn", "min", "h"].contains time
   | _ => false
-
-private def modularUnit (t : Technique) (key : String) (col : Nat)
-    (accept : String → Bool) : Checks Unit := do
-  if let some unit ← requiredCell t key col then
-    unless accept unit do
-      report (t.row? key).get!.line "MOD-UNIT" s!"invalid {key} for Ns {col}"
 
 /-- EC-Lab serializes a disabled current or voltage limit as "pass". -/
 private def modularLimit (t : Technique) (key : String) (col : Nat) (current : Bool) : Checks Unit := do
@@ -22,11 +13,11 @@ private def modularLimit (t : Technique) (key : String) (col : Nat) (current : B
   if ["pass", "p"].contains value.toLower then return
   if (decimalSign? value).isNone then
     report (t.row? key).get!.line "MPS-QUANTITY" s!"{key} needs a number or pass at Ns {col}"
-  if current then modularUnit t ("unit " ++ key) col isCurrentUnit
+  if current then requiredUnit t ("unit " ++ key) col "MOD-UNIT" isCurrentUnit
 
 private def modularCurrent (t : Technique) (key : String) (col : Nat) : Checks Unit := do
   numberCell t key col
-  modularUnit t ("unit " ++ key) col isCurrentUnit
+  requiredUnit t ("unit " ++ key) col "MOD-UNIT" isCurrentUnit
 
 def checkModularControl (t : Technique) : Checks Unit := do
   let some size := t.sequenceCount? | do
@@ -47,12 +38,12 @@ def checkModularControl (t : Technique) : Checks Unit := do
     | some 2 =>
       if galvano then
         numberCell t "dI/dt" col (positive := true)
-        modularUnit t "dunit dI/dt" col (isRateUnit isCurrentUnit)
+        requiredUnit t "dunit dI/dt" col "MOD-UNIT" (isRateUnit isCurrentUnit)
         for key in ["Ii", "If"] do modularCurrent t key col
         modularLimit t "EL (V)" col false
       else
         numberCell t "dE/dt" col (positive := true)
-        modularUnit t "dE/dt unit" col (isRateUnit (["V", "mV", "µV", "μV", "uV"].contains ·))
+        requiredUnit t "dE/dt unit" col "MOD-UNIT" (isRateUnit (["V", "mV", "µV", "μV", "uV"].contains ·))
         for key in ["Ei (V)", "Ef (V)"] do numberCell t key col
     | some _ => report (t.row? "Mode").get!.line "MOD-MODE" s!"expected Mode 0, 1 or 2 at Ns {col}"
     | none => pure ()

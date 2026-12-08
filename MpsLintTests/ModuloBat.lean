@@ -36,7 +36,30 @@ private def checkImplicitMb : IO Unit := do
     checkCodes "ambiguous headerless width" (src ++ "\n" ++ extra) ["MB-NS"]
   checkCodes "missing Ns from a multicolumn table" (syntheticFile "Modulo Bat" mbRows.tail!) ["MB-NS"]
 
+private def checkCcCv : IO Unit := do
+  let src := syntheticFile "Modulo Bat" [row "Ns" ["0","1"], row "ctrl_type" ["CC-CV","PEIS"],
+    row "Apply I/C" ["I",""], row "ctrl1_val" ["0.4","7"], row "ctrl1_val_unit" ["mA","mV"],
+    row "ctrl2_val" ["3.6","2"], row "ctrl2_val_unit" ["V","kHz"],
+    row "ctrl3_val" ["0.02","1"], row "ctrl3_val_unit" ["mA","Hz"],
+    row "lim_nb" ["0","0"], row "rec_nb" ["0","0"]]
+  checkCodes "CC-CV followed by PEIS" src []
+  for (key, before, after, code) in [
+    ("ctrl1_val", ["0.4","7"], ["","7"], "MPS-REQUIRED"),
+    ("ctrl1_val_unit", ["mA","mV"], ["V","mV"], "MB-UNIT"),
+    ("ctrl2_val", ["3.6","2"], ["oops","2"], "MPS-QUANTITY"),
+    ("ctrl2_val_unit", ["V","kHz"], ["mA","kHz"], "MB-UNIT"),
+    ("ctrl3_val", ["0.02","1"], ["-1","1"], "MPS-QUANTITY"),
+    ("ctrl3_val_unit", ["mA","Hz"], ["s","Hz"], "MB-UNIT"),
+    ("Apply I/C", ["I",""], ["unknown",""], "MB-BASIS")] do
+    checkCodes key (changed src key before after) [code]
+  for basis in ["C / N", "C x N"] do
+    let rate := changed (changed src "Apply I/C" ["I",""] [basis,""]) "ctrl1_val" ["0.4","7"] ["","7"]
+    checkCodes "capacity factor required" rate ["MPS-REQUIRED"]
+    checkCodes "positive capacity factor" (rate ++ "\n" ++ row "N" ["1.5",""]) []
+    checkCodes "invalid capacity factor" (rate ++ "\n" ++ row "N" ["0",""]) ["MPS-QUANTITY"]
+
 def checkModuloBat : IO Unit := do
+  checkCcCv
   checkImplicitMb
   checkCodes "MB table including inactive target" mb []
   checkCodes "active limit target" (changed mb "lim2_seq" ["2","888",""] ["3","888",""]) ["MPS-SEQ-TARGET"]

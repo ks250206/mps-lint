@@ -11,6 +11,14 @@ lake test
 
 通常は診断だけを標準エラーに出力します。各診断はファイル名、1始まりの行番号、診断コード、理由を含みます。`--summary` を付けると手法の順序、シーケンス表の列数、Modulo Bat の各ステップの制御モードを標準出力に表示します。終了コードは正常が `0`、lint 診断ありが `1`、引数または読み込みエラーが `2` です。複数ファイルを指定すると全件を処理します。
 
+## MPS 作成スキル
+
+```sh
+npx skills add ks250206/mps-lint --skill biologic-mps
+```
+
+[biologic-mps](skills/biologic-mps/SKILL.md) には、順序付きの設定から MPS を生成して本 CLI で検査する Python スクリプトと、[6手法を連結する設定例](skills/biologic-mps/examples/linked-cccv-peis.json)があります。CLI は別途 `lake build` でビルドします。
+
 ## 検査内容
 
 | 対象 | 検査 |
@@ -19,7 +27,7 @@ lake test
 | 連結手法の Loop | `goto Ne` が先行する手法に対応するか、`nt times` が非負整数か |
 | Modulo Bat | 各列の制御モード、行ラベルの重複、`lim_nb` と `rec_nb` がそれぞれ0〜3か。有効な制限の種類・アクションと記録条件の種類を検査。Time、Ewe、I では数値と単位欄も検査 |
 | MB 内部の分岐 | Loop の `ctrl_seq` が同じ MB 内の先行シーケンスを指すか、繰り返し回数が非負整数か。有効な `Goto sequence` は同じ MB 内の参照先の存在を検査 |
-| MB の制御値 | CC の直接電流指定と CV の設定値、PEIS の設定値と正の開始・終了周波数を検査 |
+| MB の制御値 | CC の直接電流指定と CV の設定値、PEIS の設定値と正の開始・終了周波数を検査。CC-CV は CC の電流と単位（容量基準なら正の係数 N）、CV への切替電圧と単位、非負の終了電流と単位を検査 |
 | Modular Galvano（MG）・Modular Potentio（MP） | 各列の `Mode` が0〜2か、モードに応じた時間・設定値・掃引の両端と速度・単位を検査。有効な繰り返しは先行する列への参照が必要。保存された I Range と Bandwidth は各列で照合 |
 | GCPL・CA・CP | ステップ時間の時・分・秒と、有効な繰り返しの参照先を検査。GCPL の終了指示 `9999` を許容 |
 | PEIS・GEIS | 開始・終了周波数が正か、単位が Hz 系か、有効な繰り返しの参照先が存在するかを検査 |

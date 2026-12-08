@@ -50,6 +50,15 @@ def quantity (t : Technique) (key unit : String) (col : Nat)
   numberCell t key col positive
   discard <| requiredCell t unit col
 
+def isCurrentUnit (s : String) : Bool :=
+  ["A", "mA", "µA", "μA", "uA", "nA", "pA", "fA"].contains s
+
+def requiredUnit (t : Technique) (key : String) (col : Nat)
+    (code : String) (accept : String → Bool) : Checks Unit := do
+  if let some unit ← requiredCell t key col then
+    unless accept unit do
+      report (t.row? key).get!.line code s!"invalid {key} for Ns {col}"
+
 private def validDuration (s : String) : Bool := Id.run do
   let [hours, minutes, seconds] := s.splitOn ":" | return false
   let parts := (seconds.replace "," ".").splitOn "."
