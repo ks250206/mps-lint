@@ -47,10 +47,13 @@ fn unreadable_files() {
     let dir = env!("CARGO_MANIFEST_DIR");
     let out = mps_lint(&[dir]);
     assert_eq!(out.status.code(), Some(2));
-    assert_eq!(
-        text(&out.stderr),
+    // Windows refuses to open a directory as a file, and its C runtime reports EACCES.
+    let expected = if cfg!(windows) {
+        format!("{dir}: permission denied (error code: 13)\n  file: {dir}\n")
+    } else {
         format!("{dir}: inappropriate type (error code: 21, illegal operation on a directory)\n")
-    );
+    };
+    assert_eq!(text(&out.stderr), expected);
 }
 
 #[test]

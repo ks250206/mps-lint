@@ -123,10 +123,40 @@ fn classify(code: i32) -> Option<(ErrorKind, &'static str)> {
     })
 }
 
+/// The errno a C runtime reports for an OS error code. Elsewhere `std` gives the errno itself.
+#[cfg(not(windows))]
+fn errno_of(code: i32) -> i32 {
+    code
+}
+
+/// The errno a C runtime reports for an OS error code. On Windows `std` gives the Windows error code,
+/// which the Microsoft C runtime maps to an errno (`_dosmaperr`): opening a directory, for example, gives
+/// ERROR_ACCESS_DENIED and so EACCES.
+#[cfg(windows)]
+fn errno_of(code: i32) -> i32 {
+    match code {
+        2 | 3 | 15 | 18 | 53 | 67 | 161 | 206 => 2,                    // ENOENT
+        4 => 24,                                                       // EMFILE
+        5 | 16 | 19..=36 | 65 | 82 | 83 | 108 | 132 | 158 | 167 => 13, // EACCES
+        6 | 114 | 130 => 9,                                            // EBADF
+        7..=9 | 1816 => 12,                                            // ENOMEM
+        10 => 7,                                                       // E2BIG
+        11 | 188..=202 => 8,                                           // ENOEXEC
+        17 => 18,                                                      // EXDEV
+        80 | 183 => 17,                                                // EEXIST
+        89 | 164 | 215 => 11,                                          // EAGAIN
+        109 => 32,                                                     // EPIPE
+        112 => 28,                                                     // ENOSPC
+        128 | 129 => 10,                                               // ECHILD
+        145 => 41,                                                     // ENOTEMPTY
+        _ => 22,                                                       // EINVAL
+    }
+}
+
 /// `IO.Error.toString` for an error the Lean runtime raised with or without a file name.
 fn io_error_text(err: &io::Error, file: Option<&str>) -> String {
     use ErrorKind::*;
-    let Some(code) = err.raw_os_error() else { return err.to_string() };
+    let Some(code) = err.raw_os_error().map(errno_of) else { return err.to_string() };
     let Some((kind, details)) = classify(code) else { return err.to_string() };
     let with_file = |gist: &str, details: Option<&str>| {
         let details = details.map_or(String::new(), |d| format!(", {d}"));
