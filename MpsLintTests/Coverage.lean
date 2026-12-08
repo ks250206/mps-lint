@@ -9,6 +9,10 @@ private def warnings (name src : String) (codes : List String) : IO Unit :=
 
 private def checkTechniqueCoverage : IO Unit := do
   warnings "technique with rules" (syntheticFile "Open Circuit Voltage" [row "tR (h:m:s)" ["0:00:01"]]) []
+  let extraRow := syntheticFile "Open Circuit Voltage"
+    [row "tR (h:m:s)" ["0:00:01"], row "extra parameter" ["value"]]
+  warnings "extra row in known technique" extraRow []
+  checkCodes "extra row in known technique" extraRow []
   let unknown := syntheticFile "Synthetic" [row "Ns" ["0","1"], row "value" ["1"]]
   warnings "unknown technique" unknown ["COVERAGE-TECHNIQUE"]
   checkCodes "unknown technique keeps structural checks" unknown ["MPS-WIDTH"]
@@ -27,6 +31,10 @@ private def checkLayoutCoverage : IO Unit := do
   checkWarnings "assumed EC-Lab layout" (parse gcpl.toUTF8 (some (11, 50))) []
   for version in ["11.50", "11.62.9"] do
     warnings s!"EC-Lab {version} layout" (ecLabVersion version gcpl) []
+  let noDxM := gcpl.replace (row "dxM" ["0"] ++ "\r\n") ""
+  let constructed : Document := {
+    techniques := (parse noDxM.toUTF8).techniques, ecLabRelease := some (11, 50) }
+  check (codesOf .error constructed == ["GCPL-LAYOUT"]) "explicit release on a constructed document"
   let unsupported := ecLabVersion "11.70" gcpl
   warnings "unsupported EC-Lab release" unsupported ["COVERAGE-LAYOUT"]
   let missingSoc := unsupported.replace (row "delta SoC (%)" ["pass"] ++ "\r\n") ""

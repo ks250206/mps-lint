@@ -12,7 +12,7 @@ open Rules
 
 private def checkTechnique (t : Technique) (previous : Array Nat) (doc : Document) : Checks Unit := do
   checkSequenceTable t
-  checkEcLabLayout t doc.software doc.ecLabRelease
+  checkEcLabLayout t doc.ecLabRelease doc.software
   let size := t.sequenceCount?.getD 1
   match t.name with
   | "Loop" => checkLoop t previous
@@ -21,8 +21,7 @@ private def checkTechnique (t : Technique) (previous : Array Nat) (doc : Documen
   | "Modulo Bat" => checkModuloBat t
   | name =>
     if isModularControl name then checkModularControl t
-    else unless (← checkStandard t size) do
-      uncovered t.line "COVERAGE-TECHNIQUE" s!"no rules specific to {name}; only the shared structure was checked"
+    else checkStandard t size
 
 def lint (doc : Document) : Array Diagnostic := Id.run do
   let mut result := doc.diagnostics

@@ -68,9 +68,9 @@ private def columnRule? (name : String) : Option (Technique → Nat → Checks U
   | "External Application" => some fun t col => discard <| requiredCell t "App Name" col
   | _ => if name == peis || name == geis then some checkEisColumn else none
 
-/-- Returns false when no rule is specific to the technique. -/
-def checkStandard (t : Technique) (size : Nat) : Checks Bool := do
-  let some rule := columnRule? t.name | return false
+def checkStandard (t : Technique) (size : Nat) : Checks Unit := do
+  let some rule := columnRule? t.name |
+    uncovered t.line "COVERAGE-TECHNIQUE" s!"no rules specific to {t.name}; only the shared structure was checked"
   for col in [:size] do rule t col
   let cycleTechniques := ["Galvanostatic Cycling with Potential Limitation",
     "Chronopotentiometry", "Chronoamperometry / Chronocoulometry", peis, geis]
@@ -80,6 +80,5 @@ def checkStandard (t : Technique) (size : Nat) : Checks Bool := do
       if let some count ← natural t "nc cycles" col then
         if count > 0 then
           sequenceTarget t "goto Ns'" col size (allowStop := t.name == "Galvanostatic Cycling with Potential Limitation")
-  return true
 
 end MpsLint.Rules

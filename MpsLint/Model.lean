@@ -12,7 +12,7 @@ structure Diagnostic where
   line : Nat
   code : String
   message : String
-  severity : Severity
+  severity : Severity := .error
   deriving Repr, BEq
 
 structure Row where
@@ -52,7 +52,7 @@ inductive Software where
 structure Document where
   techniques : Array Technique := #[]
   diagnostics : Array Diagnostic := #[]
-  software : Software := .unknown
   ecLabRelease : Option (Nat × Nat) := none
+  software : Software := .ecLab
 
 end MpsLint

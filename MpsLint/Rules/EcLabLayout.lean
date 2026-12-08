@@ -37,7 +37,7 @@ private def checkKnownLayout (t : Technique) (minor : Nat) : Checks Unit := do
 
 /-- Check rows whose position differs across the two known EC-Lab file layouts,
     and say so when the file's software or release has no known layout. -/
-def checkEcLabLayout (t : Technique) (software : Software) (version : Option (Nat × Nat)) :
+def checkEcLabLayout (t : Technique) (version : Option (Nat × Nat)) (software : Software := .ecLab) :
     Checks Unit := do
   unless t.name == gcpl || t.name == "Modulo Bat" do return
   let skip (reason : String) :=

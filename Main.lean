@@ -40,7 +40,6 @@ def main (args : List String) : IO UInt32 := do
       for d in ds do
         let tag := if d.severity == .warning then "warning: " else ""
         IO.eprintln s!"{path}:{d.line}: {tag}{d.code}: {d.message}"
-      -- Coverage warnings fail the run only when the caller requires full coverage.
       if ds.any (fun d => strict || d.severity == .error) then status := max status 1
     catch e =>
       IO.eprintln s!"{path}: {e}"
