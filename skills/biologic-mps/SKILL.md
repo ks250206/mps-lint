@@ -45,4 +45,4 @@ Lines tagged `warning:` with a `COVERAGE-` code name a technique, MB control mod
 
 Read the saved bytes back and compare technique order, per-step controls and actual loop destinations against the requested schedule. Inspect every relevant unit and condition even after a clean lint. Report exit status, coverage warnings, assumptions, and whether EC-Lab or BT-Lab import was actually tested.
 
-For native validation on EC-Lab 11.62.9, follow the [OLECOM MODE operating guide (Japanese)](references/ec-lab-ole-com.md). Record the COM load result, GUI acceptance and re-exported values separately.
+For native validation on EC-Lab 11.62.9, follow the [OLECOM MODE operating guide (Japanese)](references/ec-lab-ole-com.md). Record the COM load result, whether EC-Lab accepted the settings (Read mode, or Modify mode with a new line in Messages), and the re-exported values separately.

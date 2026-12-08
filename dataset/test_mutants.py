@@ -59,6 +59,9 @@ class OperatorTests(unittest.TestCase):
         self.assertEqual(mutants.normalize("1,25"), mutants.normalize("1.250"))
         self.assertEqual(mutants.normalize("0:01:00"), mutants.normalize("0:00:60.000"))
         self.assertNotEqual(mutants.normalize("h"), mutants.normalize("s"))
+        self.assertEqual(mutants.normalize("\u00b5A"), mutants.normalize("uA"))
+        self.assertEqual(mutants.normalize("\u03bcA"), mutants.normalize("uA"))
+        self.assertNotEqual(mutants.normalize("uA"), mutants.normalize("mA"))
 
 
 class SamplingTests(unittest.TestCase):
@@ -108,6 +111,42 @@ class ScoringTests(unittest.TestCase):
         self.assertEqual(low, 0.0)
         self.assertAlmostEqual(high, 0.2775, places=3)
         self.assertIsNone(mutants.wilson(0, 0))
+
+
+class IngestTests(unittest.TestCase):
+    def test_results_become_labels(self):
+        import json
+        import tempfile
+
+        lines, cells = mutants.read_seed(SEED)
+        cell = next(c for c in cells if c.key == "lim1_value_unit" and c.column == 1)
+        record = {"id": "", "seed": mutants.relative(SEED), "technique": cell.technique, "name": cell.name,
+                  "row": cell.row, "key": cell.key, "column": cell.column, "old": cell.value, "op": "unit-same"}
+        batch = [dict(record, id="a" * 12, new="mA"), dict(record, id="b" * 12, new="abc"),
+                 dict(record, id="c" * 12, new="uA")]
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            mutants.write_jsonl(tmp / "batch.jsonl", batch)
+            (tmp / "r-a.mps").write_bytes(mutants.mutate(lines, cell, "s"))
+            results = [
+                {"id": "a" * 12, "outcome": "accepted", "resaved": "r-a.mps",
+                 "messages": ["12/08/26 16:39:30   VMP-300-virtual   Note: no floating/grounded setting "
+                              "defined into input file. The floating mode will be forced.",
+                              "12/08/26 16:39:30   VMP-300-virtual   Force it and continue ?"]},
+                {"id": "b" * 12, "outcome": "rejected", "resaved": None,
+                 "messages": ["12/08/26 16:39:08   VMP-300-virtual   Time limit cannot be negative or null !"]},
+                {"id": "c" * 12, "outcome": "error", "resaved": None, "messages": [], "error": "timed out"},
+            ]
+            (tmp / "results.jsonl").write_text("".join(json.dumps(r) + "\n" for r in results))
+            args = mutants.argparse.Namespace(batch=tmp / "batch.jsonl", results=tmp, labels=tmp / "labels.jsonl",
+                                              software="EC-Lab", device="VMP-300", observed="2026-12-08", note="")
+            mutants.ingest(args)
+            mutants.ingest(args)  # a second run adds nothing
+            labels = mutants.read_jsonl(tmp / "labels.jsonl")
+        self.assertEqual([(r["id"][0], r["native"], r["saved"]) for r in labels],
+                         [("a", "corrected", "s"), ("b", "rejected", None)])
+        self.assertEqual(labels[0]["messages"], ["Force it and continue ?"])
+        self.assertEqual(labels[1]["messages"], ["Time limit cannot be negative or null !"])
 
 
 if __name__ == "__main__":

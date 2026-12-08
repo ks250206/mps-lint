@@ -150,7 +150,8 @@ def normalize(value):
         return ("time", 3600 * h + 60 * m + s)
     if NUMBER.fullmatch(value):
         return ("number", Decimal(value.replace(",", ".")))
-    return ("text", value)
+    # EC-Lab writes the micro prefix as "u" (it saves "µA" as "uA").
+    return ("text", value.replace("\u00b5", "u").replace("\u03bc", "u"))
 
 
 def lint_files(linter, paths):
@@ -350,9 +351,35 @@ def record_label(args):
                 side_effects.append([*place, before, after])
     label.update(side_effects=side_effects, software=args.software, device=args.device,
                  observed=args.observed, note=args.note)
+    if args.message:
+        label["messages"] = args.message
     write_jsonl(args.labels, [label], mode="a")
     print(f"{label['id']}: {label['native']}" + (f" (saved {label['saved']})" if label["saved"] is not None else "")
           + (f", {len(side_effects)} other changed cells" if side_effects else ""))
+
+
+# EC-Lab prints this for any file without a floating/grounded line, not about the changed cell.
+UNRELATED_MESSAGES = ("no floating/grounded setting defined",)
+
+
+def ingest(args):
+    """Record each result that ec_lab_native.py wrote; skips mutants already labeled."""
+    labeled = {r["id"] for r in read_jsonl(args.labels)} if args.labels.exists() else set()
+    for result in read_jsonl(args.results / "results.jsonl"):
+        if result["id"] in labeled:
+            print(f"{result['id']}: already labeled, skipped")
+            continue
+        if result["outcome"] not in ("accepted", "rejected"):
+            print(f"{result['id']}: {result['outcome']} ({result.get('error', '')}), skipped")
+            continue
+        # Lines read "date time   device   text"; keep the text.
+        messages = [re.split(r"\s{3,}", line, maxsplit=2)[-1] for line in result["messages"]]
+        record_label(argparse.Namespace(
+            source=args.batch, id=result["id"], outcome=result["outcome"], inactive=False,
+            resaved=args.results / result["resaved"] if result["resaved"] else None,
+            labels=args.labels, software=args.software, device=args.device, observed=args.observed,
+            note=args.note, message=[m for m in messages if not any(u in m for u in UNRELATED_MESSAGES)]))
+        labeled.add(result["id"])
 
 
 def wilson(k, n, z=1.96):
@@ -488,17 +515,27 @@ def main():
     p = modes.add_parser("materialize", help="write a batch's mutant files and manifest.tsv")
     p.add_argument("batch", type=Path)
     p.add_argument("folder", type=Path)
+
+
+    def observation(p):
+        p.add_argument("--labels", type=Path, required=True)
+        p.add_argument("--software", required=True)
+        p.add_argument("--device", required=True)
+        p.add_argument("--observed", required=True, help="date of the observation, YYYY-MM-DD")
+        p.add_argument("--note", default="")
+
     p = modes.add_parser("record", help="append EC-Lab's outcome for one mutant to a label file")
     p.add_argument("source", type=Path, help="batch or catalog that defines the mutant")
     p.add_argument("id")
     p.add_argument("outcome", choices=("accepted", "rejected"))
     p.add_argument("--resaved", type=Path, help="the file EC-Lab saved after Accept")
     p.add_argument("--inactive", action="store_true", help="the cell is not used by the active settings")
-    p.add_argument("--labels", type=Path, required=True)
-    p.add_argument("--software", required=True)
-    p.add_argument("--device", required=True)
-    p.add_argument("--observed", required=True, help="date of the observation, YYYY-MM-DD")
-    p.add_argument("--note", default="")
+    p.add_argument("--message", action="append", default=[], help="what EC-Lab reported (repeatable)")
+    observation(p)
+    p = modes.add_parser("ingest", help="record every result ec_lab_native.py wrote for a batch")
+    p.add_argument("batch", type=Path, help="batch the results come from")
+    p.add_argument("results", type=Path, help="folder holding results.jsonl and the re-saved files")
+    observation(p)
     p = modes.add_parser("score", help="tabulate the current linter against EC-Lab labels")
     p.add_argument("labels", type=Path, nargs="+")
     p.add_argument("--linter", type=Path, required=True)
@@ -515,6 +552,8 @@ def main():
             materialize(args.batch, args.folder)
         elif args.mode == "record":
             record_label(args)
+        elif args.mode == "ingest":
+            ingest(args)
         else:
             args.linter = args.linter.resolve()
             return score(args)

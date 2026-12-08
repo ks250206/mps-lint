@@ -54,17 +54,19 @@ def load_mps(filename):
 load_mps("dataset/vmp300/linked.mps")
 ```
 
-`1` は読み込み成功、`0` は読み込み失敗です。例外が出た場合は HRESULT と発生した呼び出しを記録します。`0` または例外の場合は、画面に残っている設定をそのケースの結果として保存せず、対象・入力パス・表示メッセージを確認します。Python は開いたまま、接続中の EC-Lab ウィンドウに切り替えます。
+`1` は読み込み成功、`0` は読み込み失敗です。`LoadSettings` は読み込みに続けて設定の確定（Accept）まで行いますが、確定を拒否した設定にも `1` を返します。確定の成否は EC-Lab の画面で確かめます（手順3）。例外が出た場合は HRESULT と発生した呼び出しを記録します。`0` または例外の場合は、画面に残っている設定をそのケースの結果として保存せず、対象・入力パス・表示メッセージを確認します。Python は開いたまま、接続中の EC-Lab ウィンドウに切り替えます。
 
-## 3. GUI で確定し、別名保存する
+## 3. 確定の成否を確かめ、別名保存する
 
 1. 既知の正常例では、手法1が OCV、手法12が MB、手法13が手法12に戻る Loop であることを確認します。まず読み込み直後の設定を **Experiment → Save Settings As…** で作業フォルダーの `baseline-saved.mps` に保存します。手順4の比較で、手法の行と値が一致することを確認できます。
 2. 試験する MPS を同じ Python の `load_mps(...)` で **1件ずつ**読み込みます。戻り値が `1` なら、EC-Lab で変更対象の**手法**を選びます。MB や GCPL は対象の **Ns** も選び、値と単位を読み取ります。
-3. **Modify → Accept** と操作します。ファイルから読み込んだ値は入力し直さずに確定します。拒否ダイアログが出たら、手法・Ns・メッセージを記録し、ダイアログを閉じて **Cancel Modify** で編集を抜けます。このケースの判定は「確定時に拒否」です。
+3. ステータスバーのモード表示を見ます。**Read mode** なら EC-Lab は確定済みです。赤い **Modify mode** のままなら確定を拒否しています。理由は画面下の Messages 欄の最新行に出るので、手法・Ns・メッセージを記録します。このケースの判定は「確定時に拒否」です。Modify mode のままでも、次のファイルは `load_mps(...)` で読み込めました。OLECOM モード中の EC-Lab は、`Force dt1 (s) to 0 and continue ?` などの確認に自動で YES と答えます。こうした補正は手順4の保存値で判断します。
 4. 確定できた場合は **Read mode** に戻ったことを確認し、**Experiment → Save Settings As…** でケースごとに新しい `.mps` に保存します。画面の値と保存値の両方を記録します。たとえば PEIS の振幅に `abc` を入れた例は、画面では 0.1 mV、保存値は 0.0 mV でした。
 5. 全ケースの終了時、引き続き自分が操作を担当している間に、手順1で記録した元設定を同じ `load_mps(...)` で復元します。戻り値と CH12 の画面を確認し、Read mode に戻して Python を `exit()` で閉じます。検証開始時の設定が既知の正常例だった場合は `dataset/vmp300/linked.mps` が復元対象です。
 
-**読み込みと確定は別々に記録します。** 過去の変異試験は9件すべてで `LoadSettings = 1` でした。そのうち BCD の両段を充電にした例と、MB の有効な Time 上限を 0 h にした例は GUI の Accept で拒否されています。[9件の変更内容と観測結果](https://github.com/ks250206/mps-lint/blob/main/dataset/README.md)
+**戻り値と確定の成否は別々に記録します。** 過去の変異試験は9件すべてで `LoadSettings = 1` でした。そのうち BCD の両段を充電にした例と、MB の有効な Time 上限を 0 h にした例は確定を拒否されています。この2例は読み込み直後に Messages 欄へ拒否理由が記録され、チャンネルは Modify mode のままでした。[9件の変更内容と観測結果](https://github.com/ks250206/mps-lint/blob/main/dataset/README.md)
+
+多数の変異を確認するときは、手順2〜4を [dataset/ec_lab_native.py](https://github.com/ks250206/mps-lint/blob/main/dataset/ec_lab_native.py) が自動で行います。Messages 欄の新しい行とモード表示で確定の成否を判定し、確定した場合は Save Settings As の画面を操作して再保存します。`RunChannel` は呼ばず、停止中でないチャンネルには読み込みません。使い方は [データセットの説明](https://github.com/ks250206/mps-lint/blob/main/dataset/README.md) にあります。
 
 ## 4. 保存結果を比較し、lint の診断と照合する
 

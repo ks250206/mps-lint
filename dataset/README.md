@@ -31,7 +31,7 @@ lake test
 
 ## 1セル変異による EC-Lab との比較
 
-連結ファイルの1セルだけを変えた9例を、仮想 VMP-300 の EC-Lab 11.62.9 で確認しました。各例で `LoadSettings` は `1` を返しました。その後の **Accept** による設定確定と、**Save Settings As** で再保存した値を判定基準とします。BCD と MB の2例は確定時に拒否されました。測定は開始していません。
+連結ファイルの1セルだけを変えた9例を、仮想 VMP-300 の EC-Lab 11.62.9 で確認しました。各例で `LoadSettings` は `1` を返しました。その後の **Accept** による設定確定と、**Save Settings As** で再保存した値を判定基準とします。BCD と MB の2例は確定時に拒否されました。測定は開始していません。後に同じ2例を [ec_lab_native.py](ec_lab_native.py) で読み込み直したところ、`LoadSettings` の直後に Messages 欄へ拒否理由（`Can not perform two charges with this technique !` と `Time limit cannot be negative or null !`）が記録され、チャンネルは Modify mode のままでした。`LoadSettings` は読み込みと確定を続けて行い、戻り値 `1` は確定の成否を表しません。
 
 | 手法・設定 | 1セルの変更 | EC-Lab 11.62.9 の観測 | 現行 linter の期待結果 |
 | --- | --- | --- | --- |
@@ -71,7 +71,8 @@ python3 dataset/mutation_pilot.py score .lake/build/bin/mps-lint --criterion pre
 | ファイル | 内容 |
 | --- | --- |
 | [catalog/vmp300-linked.jsonl](catalog/vmp300-linked.jsonl) | 568セルに対する2660変異。各変異に、作成時の linter の判定（エラー・警告・通過）を保存する。この判定は抽出の層の定義なので、ラベルを付け始めた後は作り直さない |
-| [labels/ec-lab-11.62.9-vmp300.jsonl](labels/ec-lab-11.62.9-vmp300.jsonl) | EC-Lab の観測結果。上の9例を `split: dev` として収録 |
+| [labels/ec-lab-11.62.9-vmp300.jsonl](labels/ec-lab-11.62.9-vmp300.jsonl) | EC-Lab の観測結果。上の9例（`split: dev`）と、層別抽出した12例（batch1） |
+| [ec_lab_native.py](ec_lab_native.py) | Windows で EC-Lab に変異を読み込ませ、確定の成否と再保存ファイルを集める |
 
 どのセルにも空欄と `abc` を入れます。それ以外の変異は元の値の種類で決まります。数値なら `0`、符号反転、`99999`、`+` 付き、小数点のコンマ化です。時間なら `0:00:00.000`、`0:60:00.000`、`999:00:00.000`、単位なら同じ次元の別単位と別次元の単位を使います。その他の値は、同じ行名で使われている別の値と入れ替えます。変異の ID は、元ファイル、手法番号、行番号、列、新しい値から決まります。ID のハッシュで約30%を保留用（holdout）に割り当て、残りを開発用（dev）とします。
 
@@ -79,8 +80,8 @@ python3 dataset/mutation_pilot.py score .lake/build/bin/mps-lint --criterion pre
 
 | 値 | 意味 |
 | --- | --- |
-| `rejected` | Accept で確定できない |
-| `corrected` | 確定はできるが、再保存した値が入力と違う（数値・時間の同値な表記は同じとみなす） |
+| `rejected` | EC-Lab が確定しない。Messages 欄にエラーが記録され、チャンネルが Modify mode のまま残る |
+| `corrected` | 確定はできるが、再保存した値が入力と違う（数値・時間の同値な表記と、単位の接頭辞 `µ`・`u` は同じとみなす。EC-Lab は `µA` を `uA` と保存する） |
 | `preserved` | 確定でき、値も変わらない |
 | `inactive` | 値は変わるが、有効な設定では使われない欄（判定は記録者が `--inactive` で指定） |
 
@@ -101,13 +102,30 @@ python3 dataset/mutants.py sample dataset/catalog/vmp300-linked.jsonl batch.json
 python3 dataset/mutants.py materialize batch.jsonl mutants/
 ```
 
-`mutants/` の各ファイルを EC-Lab で読み込み、Accept で確定し、Save Settings As で再保存します。OLE COM の `LoadSettings` は確定時に拒否される設定でも `1` を返しました。また、OLE COM には設定を保存する関数がありません。そのため、確定と再保存は画面で行います。`RunChannel` は測定を開始し、OLECOM モード中は確認画面に自動で YES と答えるので、検証では呼びません。結果は1件ずつ記録します。
+`mutants/` を Windows にコピーし、EC-Lab を OLE-COM モードで起動した状態で、`comtypes` を入れた Python から実行します。`--channel` は EC-Lab の画面に表示されるチャンネル番号です。
+
+```powershell
+python dataset\ec_lab_native.py mutants out --channel 12 --restore dataset\vmp300\linked.mps
+```
+
+各変異を OLE COM の `LoadSettings` でチャンネルに読み込みます。`LoadSettings` は読み込みと確定を続けて行い、拒否した設定にも `1` を返します。そこでスクリプトは EC-Lab の画面表示で判定します。Messages 欄に新しい行が増え、ステータスバーが赤い **Modify mode** のままなら `rejected` です。**Read mode** に戻れば確定済みです。この場合は **Experiment → Save Settings As** の画面を操作して `out/r-<id>.mps` に再保存します。OLE COM には設定を保存する関数がないためです。Messages 欄の新しい行は `out/results.jsonl` に残します。OLECOM モードの EC-Lab は確認の問い（例: `Force dt1 (s) to 0 and continue ?`）に自動で YES と答えます。こうした補正は再保存値の違いとして `corrected` になります。最後に `--restore` のファイルを読み込み直します。
+
+スクリプトは測定を開始しません。`RunChannel` は呼ばず、送るメニュー命令は Save Settings As だけです。`RunChannel` は測定を開始し、OLECOM モード中は確認画面にも自動で YES と答えます。OLE COM の `MeasureStatus` で、チャンネルが未接続か停止中であることを各変異の前に確かめます。それ以外の状態なら止まります。
+
+結果をラベルに取り込みます。ラベル済みの変異は飛ばすため、同じ結果を何度取り込んでも重複しません。
+
+```sh
+python3 dataset/mutants.py ingest batch.jsonl out --labels dataset/labels/ec-lab-11.62.9-vmp300.jsonl \
+  --software "EC-Lab 11.62.9" --device "VMP-300 (virtual)" --observed 2026-12-08
+```
+
+画面で操作した場合は1件ずつ記録できます。`--message` には EC-Lab の表示を書きます（複数回指定可）。
 
 ```sh
 python3 dataset/mutants.py record batch.jsonl <id> accepted --resaved resaved/<id>.mps \
   --labels dataset/labels/ec-lab-11.62.9-vmp300.jsonl \
   --software "EC-Lab 11.62.9" --device "VMP-300 (virtual)" --observed 2026-12-08
-python3 dataset/mutants.py record batch.jsonl <id> rejected --labels ... --software ... --device ... --observed ...
+python3 dataset/mutants.py record batch.jsonl <id> rejected --message "..." --labels ... --software ... --device ... --observed ...
 ```
 
 `record` は対象セルの保存値を読み、`preserved` と `corrected` を判定します。対象以外で変わったセルは `side_effects` に残します。
@@ -119,3 +137,14 @@ python3 -m unittest discover dataset
 ```
 
 `score` は、ラベル付きの変異を現在の linter で検査し直します。holdout と dev それぞれについて、linter（3値）× EC-Lab（4値）の表と、基準ごとの TP・FP・FN・TN、適合率・再現率・特異度（Wilson 95% 区間）を表示します。holdout では、抽出した層の母数で重み付けした目録全体の推定値も、層内ブートストラップの 95% 区間付きで示します。ラベルのない層は推定の対象外となり、その割合も表示します。dev の不一致は一覧にして終了コード `1` を返します。holdout の個別事例は、規則づくりに使わないよう `--show-holdout` を付けたときだけ表示します。元ファイルが変わった場合は、ラベル時の SHA-256 と一致しないため採点を止めます。
+
+### batch1（2026年12月8日）
+
+目録から未ラベルの変異を12件、層別に抽出しました（`sample -n 12 --seed 1`）。仮想 VMP-300 のチャンネル12で `ec_lab_native.py` を使って確認しています。12件とも確定され、拒否はありませんでした。10件が dev、2件が holdout です。dev の10件の内訳は次のとおりです。
+
+- 5件は値を保持しました。`µA` への単位変更3件は `uA` として保存され、Modular Galvano の `0:60:00.000` は `1:00:0.0000` として保存されました。
+- 5件は値が変わりました（`corrected`）。Modular Galvano と Modulo Bat の `Bandwidth` を変えた2件では、`ERROR : All bandwidth values must be the same !` という確認が出て、OLECOM モードの自動応答で元の値に戻りました。残る3件は空欄または `abc` を入れた変異で、既定値か元の値に置き換わりました。
+
+同じ12件を2回読み込むと、2回とも判定と保存値が一致しました。パイロットで拒否された BCD と MB の2例は、このスクリプトでも `rejected` になりました。
+
+現在の linter で dev の19件を採点すると、`accept` 基準は TP 2・FP 2・FN 0・TN 15、`preserve` 基準は TP 8・FP 0・FN 3・TN 8 です。`accept` の FP 2件は、Modular Galvano の `Bandwidth` を `99999` にした変異と、Modular Potentio の `Mode` を空欄にした変異です。どちらも linter はエラーですが、EC-Lab は値を補正して確定しました。前者は確認を出して元の値に戻し、後者は `0` を保存しました。`preserve` の FN 3件は、Modulo Bat の `Bandwidth` を `abc`、CV の `vs.` を空欄、LSV の `step percent` を `abc` にした変異です。EC-Lab は値を置き換えましたが、linter は通過させました。holdout のラベルはまだ2件しかなく、目録全体の推定には足りません。
