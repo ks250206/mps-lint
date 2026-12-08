@@ -425,6 +425,13 @@ def weighted(rows, population, criterion):
     return totals
 
 
+def holdout_population(catalog_records, labels):
+    """Held-out mutants per stratum. A held-out mutant whose label is pinned to dev (a hand-picked
+    case) is neither drawn nor estimated, so it is left out."""
+    elsewhere = {r["id"] for r in labels if split_of(r) != "holdout"}
+    return Counter(stratum(r) for r in catalog_records if split_of(r) == "holdout" and r["id"] not in elsewhere)
+
+
 def covered(rows, population):
     """Held-out mutants the estimate speaks for: whole strata with random draws, else the labels."""
     drawn = {r["stratum"] for r in rows if r.get("sampling") == SAMPLING}
@@ -472,7 +479,7 @@ def score(args):
         r["lint"], r["lint_codes"], r["at_row"] = linted[r["id"]]
     population = None
     if args.catalog:
-        population = Counter(stratum(r) for r in read_jsonl(args.catalog) if split_of(r) == "holdout")
+        population = holdout_population(read_jsonl(args.catalog), labels)
     status = 0
     for split in ("holdout", "dev"):
         rows = [r for r in labels if split_of(r) == split]

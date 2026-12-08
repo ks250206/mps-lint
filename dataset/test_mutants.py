@@ -132,6 +132,13 @@ class ScoringTests(unittest.TestCase):
         self.assertEqual((totals["FN"], totals["TN"], totals["TP"]), (49.5, 50.5, 11))
         self.assertEqual(mutants.covered(rows, population), 111)
 
+    def test_population_leaves_out_pinned_labels(self):
+        ids = [i for i in (mutants.mutant_id("s", 1, r, 0, "x") for r in range(50))
+               if mutants.split_of({"id": i}) == "holdout"][:3]
+        catalog = [{"id": i, "verdict": "pass", "technique": 1} for i in ids]
+        labels = [{"id": ids[0], "split": "dev"}, {"id": ids[1]}]
+        self.assertEqual(mutants.holdout_population(catalog, labels), {"pass|1": 2})
+
     def test_wilson(self):
         low, high = mutants.wilson(0, 10)
         self.assertEqual(low, 0.0)
