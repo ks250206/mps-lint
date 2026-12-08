@@ -55,7 +55,11 @@ private def checkColumns (t : Technique) (size : Nat) : Checks Unit := do
       for idx in [2, 3] do
         let key := s!"ctrl{idx}_val"
         quantity t key (key ++ "_unit") col (positive := true)
-    | _ => pure ()
+    -- Rest has no control value. Limits and records are checked below for every mode.
+    | some "Rest" | none => pure ()
+    | some other =>
+      uncovered (t.row? "ctrl_type").get!.line "COVERAGE-MB-MODE"
+        s!"control values of {other} are not checked at Ns {col}"
     checkSlots t col size "lim"
     checkSlots t col size "rec"
 

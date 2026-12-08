@@ -43,13 +43,13 @@ private def rowKey (raw : ByteArray) := trim (decode (raw.extract 0 fieldWidth))
 
 private def finishBlock (doc : Document) (b : Block) : Document := Id.run do
   let mut ds := doc.diagnostics
-  if b.name.isEmpty then ds := ds.push ⟨b.line, "MPS-NAME", "missing technique name"⟩
+  if b.name.isEmpty then ds := ds.push ⟨b.line, "MPS-NAME", "missing technique name", .error⟩
   let explicitNs := b.body.any fun (_, raw) => rowKey raw == "Ns"
   let table := hasFixedWidthSequences b.name || explicitNs
   let mut rows := #[]
   for (line, raw) in b.body do
     let key := rowKey raw
-    if key.isEmpty then ds := ds.push ⟨line, "MPS-KEY", "empty parameter label"⟩
+    if key.isEmpty then ds := ds.push ⟨line, "MPS-KEY", "empty parameter label", .error⟩
     let mut cells := #[]
     if table then
       -- With one implicit sequence an unpadded, empty value is still a cell.
@@ -66,9 +66,11 @@ def parse (bytes : ByteArray) (assumeEcLabRelease : Option (Nat × Nat) := none)
   let lines := linesOf bytes
   let header := lines[0]?.map decode
   let isEcLab := header == some "EC-LAB SETTING FILE"
-  let mut doc : Document := { ecLabRelease := if isEcLab then assumeEcLabRelease else none }
-  if header != some "EC-LAB SETTING FILE" && header != some "BT-LAB SETTING FILE" then
-    doc := { doc with diagnostics := #[⟨1, "MPS-HEADER", "expected EC-LAB SETTING FILE or BT-LAB SETTING FILE"⟩] }
+  let software : Software := if isEcLab then .ecLab
+    else if header == some "BT-LAB SETTING FILE" then .btLab else .unknown
+  let mut doc : Document := { software, ecLabRelease := if isEcLab then assumeEcLabRelease else none }
+  if software == .unknown then
+    doc := { doc with diagnostics := #[⟨1, "MPS-HEADER", "expected EC-LAB SETTING FILE or BT-LAB SETTING FILE", .error⟩] }
   let mut decl : Option (Nat × Option Nat) := none
   let mut block : Option Block := none
   for i in [1:lines.size] do
@@ -80,7 +82,7 @@ def parse (bytes : ByteArray) (assumeEcLabRelease : Option (Nat × Nat) := none)
       if let some prev := block then doc := finishBlock doc prev
       block := some { line, number := arg.toNat? }
       if arg.toNat? != some (doc.techniques.size+1) then
-        doc := { doc with diagnostics := doc.diagnostics.push ⟨line, "MPS-NUMBER", s!"expected technique number {doc.techniques.size+1}"⟩ }
+        doc := { doc with diagnostics := doc.diagnostics.push ⟨line, "MPS-NUMBER", s!"expected technique number {doc.techniques.size+1}", .error⟩ }
     else if let some curr := block then
       -- A padded parameter row can be the first thing after a damaged header.
       -- Keep it as a row so that the absent name is diagnosed at the header.
@@ -92,19 +94,19 @@ def parse (bytes : ByteArray) (assumeEcLabRelease : Option (Nat × Nat) := none)
         block := some { curr with body := curr.body.push (line, raw) }
     else if let some arg := directive? "Number of linked techniques" s then
       if decl.isSome then
-        doc := { doc with diagnostics := doc.diagnostics.push ⟨line, "MPS-COUNT", "duplicate technique count"⟩ }
+        doc := { doc with diagnostics := doc.diagnostics.push ⟨line, "MPS-COUNT", "duplicate technique count", .error⟩ }
       else decl := some (line, arg.toNat?)
     else if isEcLab then
       if let some version := softwareRelease? s then
         doc := { doc with ecLabRelease := some version }
   if let some last := block then doc := finishBlock doc last
   if doc.techniques.isEmpty then
-    doc := { doc with diagnostics := doc.diagnostics.push ⟨1, "MPS-NONE", "no technique blocks found"⟩ }
+    doc := { doc with diagnostics := doc.diagnostics.push ⟨1, "MPS-NONE", "no technique blocks found", .error⟩ }
   match decl with
-  | none => doc := { doc with diagnostics := doc.diagnostics.push ⟨1, "MPS-COUNT", "missing technique count"⟩ }
+  | none => doc := { doc with diagnostics := doc.diagnostics.push ⟨1, "MPS-COUNT", "missing technique count", .error⟩ }
   | some (line, count) =>
     if count != some doc.techniques.size then
-      doc := { doc with diagnostics := doc.diagnostics.push ⟨line, "MPS-COUNT", s!"expected a declared count of {doc.techniques.size}"⟩ }
+      doc := { doc with diagnostics := doc.diagnostics.push ⟨line, "MPS-COUNT", s!"expected a declared count of {doc.techniques.size}", .error⟩ }
   return doc
 
 end MpsLint

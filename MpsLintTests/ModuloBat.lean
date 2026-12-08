@@ -80,7 +80,7 @@ def checkModuloBat : IO Unit := do
   checkCodes "11.62 native MB limit order" (ecLabVersion "11.62" modern) []
   checkCodes "other releases keep general MB validation" (ecLabVersion "11.40" modern) []
   let codesWithAssumption := fun (src : String) =>
-    (lint (parse src.toUTF8 (assumeEcLabRelease := some (11, 50)))).toList.map (·.code)
+    codesOf .error (parse src.toUTF8 (assumeEcLabRelease := some (11, 50)))
   check (codesWithAssumption modern == ["MB-LAYOUT"]) "preflight unversioned EC-Lab MB as 11.50"
   check ((codesWithAssumption (ecLabVersion "11.62" modern)).isEmpty) "explicit file release prevails"
   check ((codesWithAssumption (modern.replace "EC-LAB SETTING FILE" "BT-LAB SETTING FILE")).isEmpty)
@@ -106,7 +106,8 @@ def checkModuloBat : IO Unit := do
     row "lim_nb" ["0"], row "rec_nb" ["0"]]
   checkCodes "MB PEIS" mbPeis []
   checkCodes "MB PEIS negative frequency" (changed mbPeis "ctrl2_val" ["4.1"] ["-4.1"]) ["MPS-QUANTITY"]
-  let ds := lint (parse (changed mb "lim2_seq" ["2","888",""] ["9","",""]).toUTF8)
+  let ds := (lint (parse (changed mb "lim2_seq" ["2","888",""] ["9","",""]).toUTF8)).filter
+    (·.severity == .error)
   check (ds.size == 1 && (ds[0]?.map (·.line)) == some 19) "diagnostic line for active target"
 
 end MpsLintTests

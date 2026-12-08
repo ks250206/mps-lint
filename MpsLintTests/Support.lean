@@ -21,9 +21,17 @@ def ecLabVersion (version src : String) : String :=
 def check (ok : Bool) (msg : String) : IO Unit :=
   unless ok do throw (IO.userError msg)
 
+def codesOf (severity : Severity) (doc : Document) : List String :=
+  ((lint doc).toList.filter (·.severity == severity)).map (·.code)
+
+-- Error codes only; coverage warnings are checked separately.
 def checkCodes (name : String) (src : String) (codes : List String) : IO Unit := do
-  let actual := (lint (parse src.toUTF8)).toList.map (·.code)
+  let actual := codesOf .error (parse src.toUTF8)
   check (actual == codes) s!"{name}: expected {codes}, got {actual}"
+
+def checkWarnings (name : String) (doc : Document) (codes : List String) : IO Unit := do
+  let actual := codesOf .warning doc
+  check (actual == codes) s!"{name}: expected warnings {codes}, got {actual}"
 
 def changed (base key : String) (before after : List String) : String :=
   base.replace (row key before) (row key after)

@@ -2,10 +2,17 @@ import Std
 
 namespace MpsLint
 
+inductive Severity where
+  | error
+  /-- The file may be fine, but a part of it was not examined by any specific rule. -/
+  | warning
+  deriving Repr, BEq
+
 structure Diagnostic where
   line : Nat
   code : String
   message : String
+  severity : Severity
   deriving Repr, BEq
 
 structure Row where
@@ -36,9 +43,16 @@ def Technique.sequenceCount? (t : Technique) : Option Nat := do
   guard (hasFixedWidthSequences t.name && !t.rows.isEmpty && t.rows.all (·.cells.size == 1))
   return 1
 
+inductive Software where
+  | ecLab
+  | btLab
+  | unknown
+  deriving Repr, BEq
+
 structure Document where
   techniques : Array Technique := #[]
   diagnostics : Array Diagnostic := #[]
+  software : Software := .unknown
   ecLabRelease : Option (Nat × Nat) := none
 
 end MpsLint
