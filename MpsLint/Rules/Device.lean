@@ -2,22 +2,25 @@ import MpsLint.Rules.Fields
 
 namespace MpsLint.Rules
 
-/-- Hardware limits of a device, as EC-Lab 11.72.4 applied them to a virtual instrument of that
-    model on import. EC-Lab replaced each value beyond a limit and kept the settings. -/
+/-- Hardware limits of a device, as EC-Lab 11.50, 11.62.9 and 11.72.4 applied them to a virtual
+    instrument of that model on import. EC-Lab replaced each value beyond a limit and kept the settings. -/
 structure DeviceProfile where
   name : String
-  /-- Highest EIS frequency as a power of ten in Hz, with its label. -/
-  eisCeiling : Option (Int × String) := none
+  /-- Highest EIS frequency as digits × 10^exponent Hz, with its label. -/
+  eisCeiling : Option (Nat × Int × String) := none
   maxBandwidth : Nat
   /-- I Range choices the device lacks; EC-Lab replaced them with 10 mA. -/
   missingRanges : List String := []
 
-/-- Profiles keyed by the header's `Device :` value. The VMP-300 kept fi = 10 MHz. -/
-def deviceProfile? (device : Option String) : Option DeviceProfile :=
+/-- Profiles keyed by the header's `Device :` value and the release that wrote the file. The VMP-300
+    capped fi at 7 MHz in 11.50 and 11.62.9 and kept 10 MHz in 11.72.4. -/
+def deviceProfile? (device : Option String) (release : Option (Nat × Nat) := none) : Option DeviceProfile :=
   match device with
-  | some "VMP3" => some { name := "VMP3", eisCeiling := some (6, "1 MHz"), maxBandwidth := 7,
+  | some "VMP3" => some { name := "VMP3", eisCeiling := some (1, 6, "1 MHz"), maxBandwidth := 7,
                           missingRanges := ["100 nA", "10 nA"] }
-  | some "VMP-300" => some { name := "VMP-300", maxBandwidth := 9 }
+  | some "VMP-300" =>
+    let ceiling := if release == some (11, 50) || release == some (11, 62) then some (7, 6, "7 MHz") else none
+    some { name := "VMP-300", eisCeiling := ceiling, maxBandwidth := 9 }
   | _ => none
 
 private def unitExponent? : String → Option Int
@@ -45,23 +48,29 @@ private def decimalDigits? (s : String) : Option (List Char × Int) := do
   let fraction := (parts[1]?).getD ""
   return ((String.join parts).toList.dropWhile (· == '0'), exponent - fraction.length)
 
-/-- Whether a positive frequency exceeds 10^limit Hz, compared exactly; none if unreadable. -/
-def frequencyAbove? (value unit : String) (limit : Int) : Option Bool := do
+/-- Whether a positive frequency exceeds `digits × 10^exponent` Hz, compared exactly; none if unreadable. -/
+def frequencyAbove? (value unit : String) (limit : Nat × Int) : Option Bool := do
   let scale ← unitExponent? unit
   let (digits, last) ← decimalDigits? value
-  let lead := (digits.length : Int) - 1 + last + scale  -- power of ten of the leading digit
-  if lead != limit then return lead > limit
-  -- Same power of ten: only 1 followed by zeros equals the limit.
-  return digits.head? != some '1' || (digits.drop 1).any (· != '0')
+  let (mantissa, exponent) := limit
+  let ceiling := (toString mantissa).toList
+  -- Powers of ten of the leading digits.
+  let lead := (digits.length : Int) - 1 + last + scale
+  let ceilingLead := (ceiling.length : Int) - 1 + exponent
+  if lead != ceilingLead then return lead > ceilingLead
+  -- Same power of ten: compare the digits, padded with zeros to the same length.
+  let width := max digits.length ceiling.length
+  let pad (l : List Char) := l ++ List.replicate (width - l.length) '0'
+  return decide (pad ceiling < pad digits)
 
 /-- Warn when an EIS frequency exceeds the device's ceiling. -/
 def checkEisCeiling (device : Option DeviceProfile) (t : Technique) (key unitKey : String) (col : Nat) :
     Checks Unit := do
   let some device := device | return
-  let some (exponent, label) := device.eisCeiling | return
+  let some (mantissa, exponent, label) := device.eisCeiling | return
   let some value := t.cell? key col | return
   let some unit := t.cell? unitKey col | return
-  if frequencyAbove? value unit exponent == some true then
+  if frequencyAbove? value unit (mantissa, exponent) == some true then
     warn (t.row? key).get!.line "EIS-FREQ-MAX"
       s!"{key} {value} {unit} at Ns {col} exceeds the {device.name} upper limit of {label}; EC-Lab sets it to {label}"
 

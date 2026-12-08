@@ -12,8 +12,13 @@ private def asVmp3 (src : String) : String :=
 
 private def warnings (src : String) := codesOf .warning (parse src.toUTF8)
 
-/-- Device limits as EC-Lab 11.72.4 applied them to virtual instruments. A VMP3 lowered EIS
-    frequencies given above 1 MHz to 1 MHz. -/
+/-- The fixtures were saved by 11.62; the same file as another release wrote it. -/
+private def savedBy (version src : String) : String :=
+  src.replace "EC-LAB for windows v11.62 (software)" s!"EC-LAB for windows v{version} (software)"
+
+/-- Device limits as EC-Lab 11.50, 11.62.9 and 11.72.4 applied them to virtual instruments. A VMP3
+    lowered EIS frequencies given above 1 MHz to 1 MHz in all three; a VMP-300 lowered those above
+    7 MHz to 7 MHz in 11.50 and 11.62.9 and kept them in 11.72.4. -/
 def checkDevice : IO Unit := do
   let peis ← fixture "peis"
   check ((parse peis.toUTF8).device == some "VMP-300") "fixture device"
@@ -25,7 +30,19 @@ def checkDevice : IO Unit := do
   for (value, unit) in [("1.500", "MHz"), ("7.000", "MHz"), ("10.000", "MHz"), ("1001.000", "kHz"),
       ("1.0000001", "MHz"), ("1e+7", "Hz"), ("0.0015", "GHz"), ("2,0", "MHz")] do
     check (warnings (asVmp3 (fi value unit)) == ["EIS-FREQ-MAX"]) s!"VMP3 fi {value} {unit} exceeds 1 MHz"
-  check (warnings (fi "7.500" "MHz") == []) "the 1 MHz ceiling applies to the VMP3 only"
+  check (warnings (fi "1.500" "MHz") == []) "the 1 MHz ceiling applies to the VMP3 only"
+  for (value, unit) in [("7.000", "MHz"), ("7000.000", "kHz"), ("7e6", "Hz"), ("6.9999999", "MHz"),
+      ("0,007", "GHz")] do
+    check (warnings (fi value unit) == []) s!"VMP-300 fi {value} {unit} is within 7 MHz"
+  for (value, unit) in [("7.500", "MHz"), ("10.000", "MHz"), ("7.0000001", "MHz"), ("7001", "kHz"),
+      ("8e6", "Hz"), ("70", "MHz")] do
+    check (warnings (fi value unit) == ["EIS-FREQ-MAX"]) s!"VMP-300 fi {value} {unit} exceeds 7 MHz in 11.62"
+  check (warnings (savedBy "11.50" (fi "7.500" "MHz")) == ["EIS-FREQ-MAX"]) "VMP-300 7 MHz in 11.50"
+  for value in ["7.500", "10.000"] do
+    check (warnings (savedBy "11.72.4" (fi value "MHz")) == []) s!"11.72.4 kept VMP-300 fi {value} MHz"
+  check (warnings (savedBy "11.40" (fi "10.000" "MHz")) == []) "releases not probed have no VMP-300 ceiling"
+  check (warnings (savedBy "11.72.4" (asVmp3 (fi "1.500" "MHz"))) == ["EIS-FREQ-MAX"])
+    "the VMP3 ceiling holds in 11.72"
   check (warnings ((fi "7.500" "MHz").replace "Device : VMP-300" "Device : VMP-3e") == [])
     "other models are not assumed to share the VMP3 ceiling"
   check (warnings (asVmp3 (fi "abc" "MHz")) == []) "an unreadable frequency is left to MPS-QUANTITY"
@@ -36,12 +53,19 @@ def checkDevice : IO Unit := do
   let geis ← fixture "geis"
   let geisFi := changed (changed geis "fi" ["10.000"] ["1.500"]) "unit fi" ["kHz"] ["MHz"]
   check (warnings (asVmp3 geisFi) == ["EIS-FREQ-MAX"]) "VMP3 GEIS initial frequency"
+  let geisFast := changed (changed geis "fi" ["10.000"] ["7.500"]) "unit fi" ["kHz"] ["MHz"]
+  check (warnings geisFast == ["EIS-FREQ-MAX"]) "VMP-300 GEIS 7.5 MHz in 11.62"
+  check (warnings (savedBy "11.72.4" geisFast) == []) "VMP-300 GEIS 7.5 MHz in 11.72"
 
   let mb ← fixture "mb"
   let start := changed (changed mb "ctrl2_val" ["3.600","100.000"] ["3.600","1.500"])
     "ctrl2_val_unit" ["V","kHz"] ["V","MHz"]
   check (warnings (asVmp3 start) == ["EIS-FREQ-MAX"]) "VMP3 MB PEIS initial frequency"
   check (warnings start == []) "VMP-300 MB PEIS initial frequency"
+  let fast := changed (changed mb "ctrl2_val" ["3.600","100.000"] ["3.600","7.500"])
+    "ctrl2_val_unit" ["V","kHz"] ["V","MHz"]
+  check (warnings fast == ["EIS-FREQ-MAX"]) "VMP-300 MB PEIS 7.5 MHz in 11.62"
+  check (warnings (savedBy "11.72.4" fast) == []) "VMP-300 MB PEIS 7.5 MHz in 11.72"
   let stop := changed (changed mb "ctrl3_val" ["0.020","1.000"] ["0.020","2.000"])
     "ctrl3_val_unit" ["mA","Hz"] ["mA","MHz"]
   check (warnings (asVmp3 stop) == ["EIS-FREQ-MAX"]) "VMP3 MB PEIS final frequency"
